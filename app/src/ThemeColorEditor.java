@@ -13,6 +13,8 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
@@ -25,14 +27,23 @@ import android.widget.TextView;
 /** Edits a private draft; the actual dashboard only changes after a successful save. */
 final class ThemeColorEditor {
     private static final String[] LABELS = {"Sfondo", "Pannelli (alto)", "Pannelli (basso)",
-            "Contagiri e km/h", "Cifra della marcia", "Tasselli spenti", "Cifre della velocit\u00e0"};
+            "Contagiri e km/h", "Cifra della marcia", "Tasselli spenti", "Cifre della velocit\u00e0",
+            "Valori: temperatura, batteria e orario"};
 
     interface Save { String apply(String name, int[] palette, Runnable done); }
 
     static void show(Activity activity, ThemeProfile base, Save save) {
-        new ThemeColorEditor(activity, base, save).open();
+        new ThemeColorEditor(activity, base, base.palette(), base.palette(), null, save, null).open();
     }
 
+    static void showVariant(Activity activity, ThemeProfile base, int[] initial, int[] defaults,
+                            String title, Save save, Runnable back) {
+        new ThemeColorEditor(activity, base, initial, defaults, title, save, back).open();
+    }
+
+    private final String title;
+    private final int[] defaults;
+    private final Runnable back;
     private final Activity activity;
     private final DashPanels style;
     private final ThemeProfile base;
@@ -48,12 +59,16 @@ final class ThemeColorEditor {
     private AlertDialog dialog;
     private final float[] hsv = new float[3];
 
-    private ThemeColorEditor(Activity activity, ThemeProfile base, Save save) {
+    private ThemeColorEditor(Activity activity, ThemeProfile base, int[] initial, int[] defaults,
+                             String title, Save save, Runnable back) {
+        this.title = title;
+        this.defaults = defaults.clone();
+        this.back = back;
         this.activity = activity;
         style = new DashPanels(activity);
         this.base = base;
         this.save = save;
-        draft = base.palette();
+        draft = initial.clone();
         preview = new DashboardView(activity, true, () -> {}, () -> {});
         preview.setFocusable(false);
         preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -65,6 +80,8 @@ final class ThemeColorEditor {
         hex.setSingleLine(true);
         hex.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        hex.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                | EditorInfo.IME_FLAG_NO_FULLSCREEN);
         hex.setFilters(new InputFilter[] { new InputFilter.LengthFilter(7) });
         name = new EditText(activity);
         name.setHint("Nome del nuovo tema");
@@ -93,7 +110,7 @@ final class ThemeColorEditor {
         LinearLayout sample = style.card("ANTEPRIMA \u00b7 DATI SIMULATI");
         sample.addView(preview, new LinearLayout.LayoutParams(-1, style.dp(115)));
         sample.addView(explanation);
-        sample.addView(name);
+        if (title == null) sample.addView(name);
         LinearLayout box = style.stack();
         box.setPadding(style.dp(12), style.dp(5), style.dp(12), style.dp(5));
         LinearLayout left = style.stack(), right = style.stack();
@@ -102,21 +119,28 @@ final class ThemeColorEditor {
         ScrollView scroll = new ScrollView(activity);
         scroll.setFillViewport(true);
         scroll.addView(box);
-        dialog = new AlertDialog.Builder(activity).setTitle("Personalizza colori")
+        TextView heading = style.text(title == null ? "Personalizza colori" : title, 20, DashPanels.WHITE, true);
+        heading.setPadding(style.dp(22), style.dp(14), style.dp(16), style.dp(8));
+        dialog = new AlertDialog.Builder(activity).setCustomTitle(heading)
                 .setView(scroll).setNeutralButton("Predefinito", null)
-                .setNegativeButton("Annulla", null).setPositiveButton("Salva tema", null)
+                .setNegativeButton("Annulla", (d, w) -> { if (back != null) back.run(); })
+                .setPositiveButton(title == null ? "Salva tema" : "Salva palette", null)
                 .create();
+        if (back != null) dialog.setOnCancelListener(d -> back.run());
         dialog.setOnShowListener(ignored -> {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-                draft = base.palette();
+                draft = defaults.clone();
                 syncField();
             });
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 if (!validHex) return;
                 String entered = name.getText().toString().trim();
-                if (entered.isEmpty()) { name.setError("Inserisci un nome."); return; }
+                if (title == null && entered.isEmpty()) { name.setError("Inserisci un nome."); return; }
                 String problem = save.apply(entered, draft.clone(), dialog::dismiss);
-                if (problem != null) name.setError(problem);
+                if (problem != null) {
+                    if (title == null) name.setError(problem);
+                    else android.widget.Toast.makeText(activity, problem, android.widget.Toast.LENGTH_LONG).show();
+                }
             });
             syncField();
         });
@@ -152,7 +176,29 @@ final class ThemeColorEditor {
             }
             @Override public void afterTextChanged(Editable text) {}
         });
+        box.setFocusableInTouchMode(true);
+        box.requestFocus();
         dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+            View decor = dialog.getWindow().getDecorView();
+            View buttons = (View) dialog.getButton(AlertDialog.BUTTON_POSITIVE).getParent();
+            scroll.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+                android.view.WindowInsets insets = decor.getRootWindowInsets();
+                boolean editing = (hex.hasFocus() || name.hasFocus()) && insets != null
+                        && insets.isVisible(android.view.WindowInsets.Type.ime());
+                int visibility = editing ? View.GONE : View.VISIBLE;
+                if (heading.getVisibility() == visibility) return;
+                heading.setVisibility(visibility);
+                buttons.setVisibility(visibility);
+                if (editing) scroll.post(() -> {
+                    EditText focused = hex.hasFocus() ? hex : name;
+                    focused.requestRectangleOnScreen(new android.graphics.Rect(0, 0,
+                            focused.getWidth(), focused.getHeight()), true);
+                });
+            });
+        }
     }
 
     private void syncField() {
@@ -183,9 +229,9 @@ final class ThemeColorEditor {
                 preview.setThemeProfile(base.preview(draft));
             });
         }
-        boolean readable = ThemeProfile.readablePalette(draft);
+        boolean readable = ThemeProfile.readablePalette(draft, base.classic);
         explanation.setText(!validHex ? "Inserisci un HEX valido nel formato #RRGGBB."
-                : readable ? "Contrasto verificato. Il tema originale non verr\u00e0 modificato."
+                : readable ? (title == null ? "Contrasto verificato. Il tema originale non verr\u00e0 modificato." : "Contrasto verificato.")
                 : "Contrasto basso (sotto 4,5:1): alcuni dati potrebbero essere poco leggibili. Puoi salvare comunque.");
         explanation.setTextColor(validHex && readable ? DashPanels.MUTED : 0xffffb089);
         if (dialog != null && dialog.isShowing())

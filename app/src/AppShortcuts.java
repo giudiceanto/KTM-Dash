@@ -33,7 +33,7 @@ final class AppShortcuts extends HorizontalScrollView {
 
     private final int size;
     private final int gap;
-    private final int foreground;
+    private int foreground;
     private final Supplier<Drawable> background;
     private final Consumer<Intent> launch;
     private final SharedPreferences preferences;
@@ -59,6 +59,17 @@ final class AppShortcuts extends HorizontalScrollView {
         setHorizontalScrollBarEnabled(false);
         addView(row, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
         refresh();
+    }
+
+    void recolor(int foreground) {
+        this.foreground = foreground;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View tile = row.getChildAt(i);
+            tile.setBackground(background.get());
+            // Only our Add/Cancel icon is monochrome. Pinned apps use their Android icons.
+            if (tile.getTag() == null && tile instanceof ImageButton)
+                ((ImageButton) tile).setColorFilter(removing ? ACCENT : foreground);
+        }
     }
 
     void refresh() {

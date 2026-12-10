@@ -120,7 +120,7 @@ The application was designed around this specific hardware combination. Compatib
 
 ## Installation
 
-> **Custom-ROM APK and Google Play Protect.** The full release APK targets the Galaxy S9+ custom ROM and includes Deep Standby, the Bixby accessibility service and in-app updates. On Android devices with Google services, Play Protect can block installation of this APK. If it blocks the install, the full APK requires a setup where that block does not apply. The author's custom ROM has no Google services, so Play Protect is absent there. The standard Android build is named `0.4.36-global` and uses only the ordinary Android Bluetooth permission when you connect an OBD adapter. It does not replace your Home app or require root, device admin, accessibility, a modified ROM, or overlay permissions.
+> **Custom-ROM APK and Google Play Protect.** The full release APK targets the Galaxy S9+ custom ROM and includes Deep Standby, the Bixby accessibility service and in-app updates. On Android devices with Google services, Play Protect can block installation of this APK. If it blocks the install, the full APK requires a setup where that block does not apply. The author's custom ROM has no Google services, so Play Protect is absent there. The standard Android build is named `0.4.37-global` and uses only the ordinary Android Bluetooth permission when you connect an OBD adapter. It does not replace your Home app or require root, device admin, accessibility, a modified ROM, or overlay permissions.
 
 The project is primarily intended for personal and experimental use.
 
@@ -152,7 +152,7 @@ The dashboard should not be assumed to provide these values unless the correspon
 
 ## Build from source
 
-See [BUILDING.md](BUILDING.md) for SDK requirements, build and test commands, and instructions for forks. The public source tracks app version 0.4.36. The default build creates a separate **KTM DashOS Dev** APK without needing the original ROM or release signing key.
+See [BUILDING.md](BUILDING.md) for SDK requirements, build and test commands, and instructions for forks. The public source tracks app version 0.4.37. The default build creates a separate **KTM DashOS Dev** APK without needing the original ROM or release signing key.
 
 ## Project Scope
 

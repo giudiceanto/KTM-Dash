@@ -15,6 +15,8 @@ final class ObdSession {
         void reading(Metric metric, Double value, String source);
         void status(String label);
         default void frame(LampFrame frame) {}
+        default void diagnostic(Metric metric, long startedMs, long decodedMs,
+                                ObdDiagnostics.Result result) {}
     }
 
     private final InputStream input;
@@ -103,24 +105,39 @@ final class ObdSession {
 
     private void poll(Metric metric) throws IOException, InterruptedException {
         if (metric != Metric.VOLTAGE && now() < pauseUntil[metric.ordinal()]) return;
+        long started = now();
         Double value = null;
         String source = metric.unit;
-        if (now() >= pauseUntil[metric.ordinal()]) {
-            String request = String.format(Locale.ROOT, "01%02X", metric.pid);
-            value = readMetric(metric, request);
-            if (value != null) {
-                lastObdData = now();
-            } else {
-                long retry = metric == Metric.RPM || metric == Metric.SPEED ? 0 : 7000;
-                pauseUntil[metric.ordinal()] = now() + retry;
+        try {
+            if (now() >= pauseUntil[metric.ordinal()]) {
+                String request = String.format(Locale.ROOT, "01%02X", metric.pid);
+                value = readMetric(metric, request);
+                if (value != null) {
+                    lastObdData = now();
+                } else {
+                    long retry = metric == Metric.RPM || metric == Metric.SPEED ? 0 : 7000;
+                    pauseUntil[metric.ordinal()] = now() + retry;
+                }
             }
+            if (metric == Metric.VOLTAGE && value == null) {
+                value = Telemetry.adapterVoltage(command("ATRV", 1200));
+                source = "V · adattatore";
+            }
+        } catch (ReplyTimeout error) {
+            if (tracked(metric)) listener.diagnostic(metric, started, now(), ObdDiagnostics.Result.TIMEOUT);
+            throw error;
+        } catch (IOException error) {
+            if (tracked(metric)) listener.diagnostic(metric, started, now(), ObdDiagnostics.Result.IO_ERROR);
+            throw error;
         }
-        if (metric == Metric.VOLTAGE && value == null) {
-            value = Telemetry.adapterVoltage(command("ATRV", 1200));
-            source = "V · adattatore";
-        }
+        if (tracked(metric)) listener.diagnostic(metric, started, now(),
+                value == null ? ObdDiagnostics.Result.MISSING : ObdDiagnostics.Result.OK);
         if (metric == Metric.SPEED) lastZeroSpeed = value != null && value == 0 ? now() : -1;
         listener.reading(metric, value, value == null ? "Dato non disponibile" : source);
+    }
+
+    private static boolean tracked(Metric metric) {
+        return metric == Metric.RPM || metric == Metric.SPEED;
     }
 
     private Double readMetric(Metric metric, String request) throws IOException, InterruptedException {
@@ -167,11 +184,25 @@ final class ObdSession {
     }
 
     private void monitorGear() throws IOException, InterruptedException {
-        CanRead<Integer> result = monitorCan("129", row -> {
-            LampFrame frame = LampFrame.parse(row);
-            if (frame != null) listener.frame(frame);
-            return Telemetry.gear(row);
-        });
+        long started = now();
+        CanRead<Integer> result;
+        try {
+            result = monitorCan("129", row -> {
+                LampFrame frame = LampFrame.parse(row);
+                if (frame != null) listener.frame(frame);
+                return Telemetry.gear(row);
+            });
+        } catch (ReplyTimeout error) {
+            listener.diagnostic(Metric.GEAR, started, now(), ObdDiagnostics.Result.TIMEOUT);
+            throw error;
+        } catch (IOException error) {
+            listener.diagnostic(Metric.GEAR, started, now(), ObdDiagnostics.Result.IO_ERROR);
+            throw error;
+        }
+        listener.diagnostic(Metric.GEAR, started, result.decodedAt > 0 ? result.decodedAt : now(),
+                !result.supported ? ObdDiagnostics.Result.MISSING
+                        : result.value != null ? ObdDiagnostics.Result.OK
+                        : result.timedOut ? ObdDiagnostics.Result.TIMEOUT : ObdDiagnostics.Result.MISSING);
         if (!result.supported) {
             canMonitor = false;
             listener.reading(Metric.GEAR, null, "Adattatore senza monitor o filtro CAN");
@@ -201,9 +232,14 @@ final class ObdSession {
         final boolean supported;
         final T value;
 
-        CanRead(boolean supported, T value) {
+        final long decodedAt;
+        final boolean timedOut;
+
+        CanRead(boolean supported, T value, long decodedAt, boolean timedOut) {
             this.supported = supported;
             this.value = value;
+            this.decodedAt = decodedAt;
+            this.timedOut = timedOut;
         }
     }
 
@@ -212,7 +248,7 @@ final class ObdSession {
         if (!ok(command("ATCAF0", 1200)) || !ok(command("ATH1", 1200))
                 || !ok(command("ATCRA" + id, 1200))) {
             restoreObd();
-            return new CanRead<>(false, null);
+            return new CanRead<>(false, null, 0, false);
         }
 
         send("ATMA\r");
@@ -220,14 +256,20 @@ final class ObdSession {
         T value = null;
         boolean promptReceived = false;
         boolean unsupported = false;
+        boolean timedOut = false;
+        long decodedAt = 0;
         while (value == null && !promptReceived) {
             int ch = readByte(until, false);
-            if (ch < 0) break;
+            if (ch < 0) {
+                timedOut = true;
+                break;
+            }
             if (ch == '>') {
                 promptReceived = true;
             } else if (ch == '\r' || ch == '\n') {
                 String row = line.toString().trim();
                 value = decode.apply(row);
+                if (value != null) decodedAt = now();
                 unsupported |= row.equals("?");
                 line.setLength(0);
             } else if (line.length() < 256) {
@@ -240,7 +282,7 @@ final class ObdSession {
             readReply(1500);
         }
         restoreObd();
-        return new CanRead<>(!unsupported, value);
+        return new CanRead<>(!unsupported, value, decodedAt, timedOut);
     }
 
     private void restoreObd() throws IOException, InterruptedException {
@@ -274,13 +316,17 @@ final class ObdSession {
         output.flush();
     }
 
+    private static final class ReplyTimeout extends IOException {
+        ReplyTimeout() { super("Nessuna risposta dall'adattatore OBD."); }
+    }
+
     private String readReply(long millis) throws IOException, InterruptedException {
         long until = now() + millis;
         StringBuilder response = new StringBuilder();
         while (true) {
             int ch = readByte(until);
             if (ch == '>') return response.toString();
-            if (ch < 0) throw new IOException("Nessuna risposta dall'adattatore OBD.");
+            if (ch < 0) throw new ReplyTimeout();
             if (response.length() < 16384) response.append((char) ch);
         }
     }

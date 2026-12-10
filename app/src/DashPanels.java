@@ -71,12 +71,17 @@ final class DashPanels {
         return r;
     }
     void entry(LinearLayout card,String title,String hint,Runnable action) {
+        entry(card,title,hint,null,action);
+    }
+
+    void entry(LinearLayout card,String title,String hint,View quickControl,Runnable action) {
         LinearLayout r=row();
         r.setMinimumHeight(dp(50));r.setPadding(dp(2),dp(4),dp(2),dp(4));
         LinearLayout labels=stack();labels.addView(text(title,15,title.equals("Spie")?ORANGE:WHITE,true));
         labels.addView(text(hint,11,MUTED,false));
         r.addView(labels,new LinearLayout.LayoutParams(0,-2,1));
-        r.addView(text("›",24,ORANGE,false));
+        if (quickControl != null) r.addView(quickControl);
+        else r.addView(text("›",24,ORANGE,false));
         android.util.TypedValue selectable=new android.util.TypedValue();
         if(context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground,selectable,true))
             r.setBackgroundResource(selectable.resourceId);

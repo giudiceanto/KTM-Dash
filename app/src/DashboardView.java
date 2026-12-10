@@ -49,6 +49,7 @@ final class DashboardView extends FrameLayout {
     private long retroTripFlashUntil;
     private Retro7Dial retroDial;
     private final HoldEffect tripHold = new HoldEffect(this);
+    private final android.graphics.Rect gearInk = new android.graphics.Rect();
     private final android.graphics.Rect speedInk = new android.graphics.Rect();
     private final GearMotion gearMotion = new GearMotion();
     private final Drawable coolantIcon, batteryIcon, airIcon, engineIcon, fuelIcon, standIcon;
@@ -147,16 +148,70 @@ final class DashboardView extends FrameLayout {
         if (listener != null) listener.accept(retroTripActive());
     }
 
+    private Consumer<ThemeProfile> onPaletteChanged;
+
+    void setOnPaletteChanged(Consumer<ThemeProfile> listener) {
+        onPaletteChanged = listener;
+        if (listener != null) listener.accept(theme);
+    }
+
+    private android.animation.ValueAnimator paletteAnimator;
+    private ThemeProfile paletteDestination;
+
+    void transitionTheme(ThemeProfile target, boolean animate) {
+        ThemeProfile previous = theme;
+        finishPaletteTransition(false);
+        if (!animate || !android.animation.ValueAnimator.areAnimatorsEnabled()
+                || previous == null || !previous.sameLayout(target) || !previous.name.equals(target.name)
+                || java.util.Arrays.equals(previous.palette(), target.palette())) {
+            setThemeProfile(target);
+            return;
+        }
+        int[] from = previous.palette(), to = target.palette(), colors = new int[to.length];
+        android.animation.ValueAnimator fade = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        paletteAnimator = fade;
+        paletteDestination = target;
+        fade.setDuration(PaletteFade.DURATION_MS);
+        fade.addUpdateListener(value -> {
+            if (paletteAnimator != fade) return;
+            PaletteFade.mix(from, to, target.classic, (float) value.getAnimatedValue(), colors);
+            setThemeProfile(target.preview(colors));
+        });
+        fade.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animator) {
+                if (paletteAnimator == fade) finishPaletteTransition(true);
+            }
+        });
+        fade.start();
+    }
+
+    void finishPaletteTransition(boolean applyTarget) {
+        android.animation.ValueAnimator fade = paletteAnimator;
+        ThemeProfile target = paletteDestination;
+        paletteAnimator = null;
+        paletteDestination = null;
+        if (fade == null) return;
+        if (fade.isRunning()) fade.cancel();
+        if (applyTarget) setThemeProfile(target);
+    }
+
     void setThemeProfile(ThemeProfile profile) {
         if (theme == profile) return;
         boolean wasRetro = retroTripActive();
+        boolean sameLayout = theme != null && theme.sameLayout(profile);
         theme = profile;
-        themedTacho = profile != null && landscape && !profile.retro && !profile.classic
-                ? new ThemeTachometer(profile) : null;
-        retroDial = profile != null && landscape && profile.retro
-                ? new Retro7Dial(profile, getResources().getFont(R.font.dseg7_classic_bold_italic),
-                        labelFont, numberFont, batteryIcon, coolantIcon, fuelIcon, engineIcon, standIcon)
-                : null;
+        if (onPaletteChanged != null) onPaletteChanged.accept(profile);
+        if (sameLayout) {
+            if (themedTacho != null) themedTacho.applyPalette(profile);
+            if (retroDial != null) retroDial.applyPalette(profile);
+        } else {
+            themedTacho = profile != null && landscape && !profile.retro && !profile.classic
+                    ? new ThemeTachometer(profile) : null;
+            retroDial = profile != null && landscape && profile.retro
+                    ? new Retro7Dial(profile, getResources().getFont(R.font.dseg7_classic_bold_italic),
+                            labelFont, numberFont, batteryIcon, coolantIcon, fuelIcon, engineIcon, standIcon)
+                    : null;
+        }
         if (wasRetro != retroTripActive()) {
             clearRetroTripReset();
             bindTripTouch();
@@ -257,6 +312,10 @@ final class DashboardView extends FrameLayout {
         tripButton.layout(l, t, r, b);
     }
 
+    private Runnable frameDrawnListener;
+
+    void setFrameDrawnListener(Runnable listener) { frameDrawnListener = listener; }
+
     @Override protected void onDraw(Canvas canvas) {
         float offsetX = retroCenterOffsetX();
         float scaleX = safeContentWidth(offsetX) / width;
@@ -283,6 +342,11 @@ final class DashboardView extends FrameLayout {
             reliefDial(canvas);
         }
         canvas.restore();
+        if (frameDrawnListener != null && isShown()) frameDrawnListener.run();
+    }
+
+    private int reliefLabel(int surface) {
+        return PaletteFade.legible(ThemeProfile.lightSurface(surface) ? ThemeProfile.LIGHT_LABEL : MUTED, surface);
     }
 
     private void reliefHeader(Canvas c) {
@@ -300,18 +364,18 @@ final class DashboardView extends FrameLayout {
         reliefTile(c, 568, "ORA", clock, "", MUTED);
         float edge = tripRight() - 10;
         tripHold.draw(c, tripLeft(), tripTop(), tripRight(), tripTop() + 57, 10, theme.accent);
-        text(c, "TRIP " + tripNumber, edge, 33, 13, MUTED, labelFont, Paint.Align.RIGHT);
-        float unit = text(c, "km", edge, 59, 14, MUTED, unitFont, Paint.Align.RIGHT);
-        text(c, trip, edge - unit - 5, 59, 25, WHITE, numberFont, Paint.Align.RIGHT);
+        text(c, "TRIP " + tripNumber, edge, 33, 13, reliefLabel(theme.panelTop), labelFont, Paint.Align.RIGHT);
+        float unit = text(c, "km", edge, 59, 14, reliefLabel(theme.panelBottom), unitFont, Paint.Align.RIGHT);
+        text(c, trip, edge - unit - 5, 59, 25, theme.readoutColor, numberFont, Paint.Align.RIGHT);
     }
 
     private void reliefTile(Canvas c, float x, String title, String value, String unit, int tone) {
-        text(c, title, x, 33, 13, MUTED, labelFont, Paint.Align.LEFT);
+        text(c, title, x, 33, 13, reliefLabel(theme.panelTop), labelFont, Paint.Align.LEFT);
         paint.setTypeface(numberFont);
         paint.setTextSize(25);
         float size = Math.min(25, 96 * 25 / Math.max(1, paint.measureText(value)));
-        float w = text(c, value, x, 59, size, WHITE, numberFont, Paint.Align.LEFT);
-        text(c, unit, x + w + 4, 59, 13, tone, unitFont, Paint.Align.LEFT);
+        float w = text(c, value, x, 59, size, theme.readoutColor, numberFont, Paint.Align.LEFT);
+        text(c, unit, x + w + 4, 59, 13, theme.readoutColor, unitFont, Paint.Align.LEFT);
     }
 
     private void reliefPanel(Canvas c, float x, float y, float right, float bottom,
@@ -328,8 +392,8 @@ final class DashboardView extends FrameLayout {
         long now = SystemClock.uptimeMillis();
         themedTacho.draw(c, rpmBar.valueAt(now) / RPM_MAX, numberFont);
         if (rpmBar.moving(now)) postInvalidateOnAnimation();
-        text(c, "GIRI / MIN", theme.rpmX, 209, 15, MUTED, labelFont, Paint.Align.CENTER);
-        text(c, rpmText(), theme.rpmX, 245, 35, WHITE, numberFont, Paint.Align.CENTER);
+        text(c, "GIRI / MIN", theme.rpmX, 209, 15, reliefLabel(theme.background), labelFont, Paint.Align.CENTER);
+        text(c, rpmText(), theme.rpmX, 245, 35, theme.readoutColor, numberFont, Paint.Align.CENTER);
         text(c, speed, theme.speedX, 284, themedSpeedSize, theme.speedColor, numberFont, Paint.Align.CENTER);
         text(c, "km/h", theme.speedX + 152, 272, 25, theme.accent, unitFont, Paint.Align.LEFT);
 
@@ -355,10 +419,29 @@ final class DashboardView extends FrameLayout {
         return theme != null && theme.classic ? color.applyAsInt(theme) : fallback;
     }
 
+    private boolean classicLight() {
+        return theme != null && theme.classic && ThemeProfile.lightSurface(theme.background);
+    }
+
+    private int classicTone(int color) {
+        if (paletteAnimator != null && theme != null && theme.classic && (color == WHITE || color == MUTED)) {
+            return PaletteFade.legible(classicLight() ? ThemeProfile.LIGHT_LABEL : color, theme.background);
+        }
+        if (!classicLight()) return color;
+        if (color == WHITE) return ThemeProfile.LIGHT_INK;
+        if (color == MUTED || color == OFF) return ThemeProfile.LIGHT_LABEL;
+        if (color == RED) return 0xffaa2420;
+        if (color == GREEN) return 0xff216739;
+        if (color == BLUE) return 0xff166381;
+        if (color == YELLOW) return 0xff785500;
+        if (color == ORANGE) return 0xffa53a00;
+        return color;
+    }
+
     private void header(Canvas canvas) {
         float throttleRight = landscape ? 192 : width - 14;
         box(canvas, 14, 13, throttleRight, 70, 10, classicColor(SURFACE, p -> p.panelTop));
-        text(canvas, "FARFALLA", 22, 33, 13, MUTED, labelFont, Paint.Align.LEFT);
+        text(canvas, "FARFALLA", 22, 33, 13, classicTone(MUTED), labelFont, Paint.Align.LEFT);
         text(canvas, throttleText(), throttleRight - 10, 34, 18, classicColor(AMBER, p -> p.accent), numberFont, Paint.Align.RIGHT);
         bar(canvas, 22, 44, throttleRight - 34, 13, 14, throttle == null ? 0 : throttle / 100, false);
 
@@ -368,34 +451,34 @@ final class DashboardView extends FrameLayout {
         readout(canvas, coolantIcon, temperatureColour(coolant, false), degrees(coolant), "°C", first, readoutY);
         float voltageX = first + step;
         readout(canvas, batteryIcon, voltage.equals("-") || voltage.equals("-") ? OFF : GREEN, voltage, "V", voltageX, readoutY);
-        if (adapterVoltage) text(canvas, "ADATT.", voltageX + 40, readoutY + 43, 10, MUTED, labelFont, Paint.Align.LEFT);
+        if (adapterVoltage) text(canvas, "ADATT.", voltageX + 40, readoutY + 43, 10, classicTone(MUTED), labelFont, Paint.Align.LEFT);
         readout(canvas, airIcon, temperatureColour(intake, true), degrees(intake), "°C",
                 first + 2 * step, readoutY);
 
         float top = tripTop();
-        if (!landscape) line(canvas, 20, 124, width - 20, TRACK);
+        if (!landscape) line(canvas, 20, 124, width - 20, classicLight() ? theme.track : TRACK);
         box(canvas, tripLeft(), top, tripRight(), top + 57, 10,
                 tripButton.isPressed() || tripButton.isFocused()
                         ? classicColor(TRACK, p -> p.track) : classicColor(SURFACE, p -> p.panelBottom));
         tripHold.draw(canvas, tripLeft(), top, tripRight(), top + 57, 10, 0xfff66b17);
         float tripEdge = tripRight() - 10;
-        text(canvas, "TRIP " + tripNumber, tripEdge, top + 18, 13, WHITE, labelFont, Paint.Align.RIGHT);
-        float unitWidth = text(canvas, "km", tripEdge, top + 45, 14, WHITE, unitFont, Paint.Align.RIGHT);
-        text(canvas, trip, tripEdge - unitWidth - 5, top + 45, 25, WHITE, numberFont, Paint.Align.RIGHT);
+        text(canvas, "TRIP " + tripNumber, tripEdge, top + 18, 13, classicTone(WHITE), labelFont, Paint.Align.RIGHT);
+        float unitWidth = text(canvas, "km", tripEdge, top + 45, 14, classicTone(WHITE), unitFont, Paint.Align.RIGHT);
+        text(canvas, trip, tripEdge - unitWidth - 5, top + 45, 25, classicTone(WHITE), numberFont, Paint.Align.RIGHT);
         paint.setTypeface(numberFont);
         float clockBase = landscape ? 23 : 21;
         paint.setTextSize(clockBase);
         float clockLimit = landscape ? 76 : 90;
         float clockSize = clockBase * Math.min(1f, clockLimit / Math.max(1f, paint.measureText(clock)));
         float clockBaseline = landscape ? readoutY + 25 : top + 35;
-        text(canvas, clock, tripLeft() - 13, clockBaseline, clockSize, WHITE, numberFont, Paint.Align.RIGHT);
-        line(canvas, 20, dialY - 5, width - 20, TRACK);
+        text(canvas, clock, tripLeft() - 13, clockBaseline, clockSize, classicColor(WHITE, p -> p.readoutColor), numberFont, Paint.Align.RIGHT);
+        line(canvas, 20, dialY - 5, width - 20, classicLight() ? theme.track : TRACK);
     }
 
     private void tile(Canvas canvas, String label, String value, String unit, float x, float y) {
-        text(canvas, label, x, y, 13, MUTED, labelFont, Paint.Align.LEFT);
-        float valueWidth = text(canvas, value, x, y + 27, 25, WHITE, numberFont, Paint.Align.LEFT);
-        text(canvas, unit, x + valueWidth + 5, y + 27, 14, MUTED, unitFont, Paint.Align.LEFT);
+        text(canvas, label, x, y, 13, classicTone(MUTED), labelFont, Paint.Align.LEFT);
+        float valueWidth = text(canvas, value, x, y + 27, 25, classicTone(WHITE), numberFont, Paint.Align.LEFT);
+        text(canvas, unit, x + valueWidth + 5, y + 27, 14, classicTone(MUTED), unitFont, Paint.Align.LEFT);
     }
 
     private void dial(Canvas canvas, float scaleY) {
@@ -410,7 +493,7 @@ final class DashboardView extends FrameLayout {
         for (int tick = 0; tick <= 9; tick += tickStep) {
             float x = left + tick * (length - 6) / 9 + 2;
             text(canvas, Integer.toString(tick), x, barY - 6, 14,
-                    tick >= 8 ? RED : MUTED, numberFont, Paint.Align.CENTER);
+                    tick >= 8 ? classicTone(RED) : classicTone(MUTED), numberFont, Paint.Align.CENTER);
         }
 
         float gearX = landscape ? 732 : 310;
@@ -421,8 +504,8 @@ final class DashboardView extends FrameLayout {
         float speedRight = landscape ? 674 : 296;
         float baseline = landscape ? 301 : 416;
         if (landscape) {
-            text(canvas, rpmText(), 26, 174, 37, WHITE, numberFont, Paint.Align.LEFT);
-            text(canvas, "giri/min", 27, 199, 16, MUTED, unitFont, Paint.Align.LEFT);
+            text(canvas, rpmText(), 26, 174, 37, classicTone(WHITE), numberFont, Paint.Align.LEFT);
+            text(canvas, "giri/min", 27, 199, 16, classicTone(MUTED), unitFont, Paint.Align.LEFT);
             if (WarningLamps.enabled(warningLamps, WarningLamps.FUEL))
                 lamp(canvas, fuelIcon, reserve, 12, bottom - 96);
             if (WarningLamps.enabled(warningLamps, WarningLamps.ENGINE))
@@ -436,17 +519,16 @@ final class DashboardView extends FrameLayout {
                 lamp(canvas, engineIcon, mil, 66, 252);
             if (WarningLamps.enabled(warningLamps, WarningLamps.SIDESTAND))
                 lamp(canvas, standIcon, stand, 116, 252);
-            float rpmWidth = text(canvas, rpmText(), 177, 277, 18, MUTED, numberFont, Paint.Align.LEFT);
-            text(canvas, "giri/min", 177 + rpmWidth + 4, 277, 18, MUTED, unitFont, Paint.Align.LEFT);
+            float rpmWidth = text(canvas, rpmText(), 177, 277, 18, classicTone(MUTED), numberFont, Paint.Align.LEFT);
+            text(canvas, "giri/min", 177 + rpmWidth + 4, 277, 18, classicTone(MUTED), unitFont, Paint.Align.LEFT);
         }
 
         box(canvas, speedLeft, gearTop, speedRight, bottom, 12, classicColor(SURFACE, p -> p.panelBottom));
         drawSpeed(canvas, (speedLeft + speedRight) / 2, baseline, speedRight - speedLeft);
         box(canvas, gearX, gearTop, gearRight, bottom, 12, classicColor(SURFACE, p -> p.panelTop));
         float gearCentre = (gearX + gearRight) / 2;
-        text(canvas, "MARCIA", gearCentre, gearTop + 29, 15, MUTED, labelFont, Paint.Align.CENTER);
         drawGear(canvas, gearX, gearTop, gearRight, bottom, gearCentre,
-                baseline + (landscape ? 0 : -14), landscape ? 108 : 88, frameTime);
+                (gearTop + bottom) / 2f, landscape ? 122 : 102, frameTime);
     }
 
     private void drawSpeed(Canvas canvas, float centre, float baseline, float cardWidth) {
@@ -475,19 +557,19 @@ final class DashboardView extends FrameLayout {
 
     private void readout(Canvas canvas, Drawable icon, int colour, String value, String unit, float x, float y) {
         int iconSize = landscape ? 32 : 27;
-        drawIcon(canvas, icon, colour, x, y + (32 - iconSize) / 2f, iconSize, iconSize);
+        drawIcon(canvas, icon, classicTone(colour), x, y + (32 - iconSize) / 2f, iconSize, iconSize);
         float start = x + iconSize + (landscape ? 8 : 5);
         float valueWidth = text(canvas, value, start, y + 25, landscape ? 25 : 21,
-                WHITE, numberFont, Paint.Align.LEFT);
-        text(canvas, unit, start + valueWidth + 4, y + 25, 14, MUTED, unitFont, Paint.Align.LEFT);
+                classicColor(WHITE, p -> p.readoutColor), numberFont, Paint.Align.LEFT);
+        text(canvas, unit, start + valueWidth + 4, y + 25, 14, classicColor(MUTED, p -> p.readoutColor), unitFont, Paint.Align.LEFT);
     }
 
     private void lamp(Canvas canvas, Drawable icon, Boolean state, float x, float y) {
         float size = landscape ? 48 : 43;
         int colour = Boolean.TRUE.equals(state) ? YELLOW : OFF;
-        box(canvas, x, y, x + size, y + 37, 7, SURFACE);
-        drawIcon(canvas, icon, colour, x + (size - 33) / 2, y + 4, 33, 27);
-        if (state == null) text(canvas, "-", x + size - 4, y + 33, 10, MUTED, numberFont, Paint.Align.RIGHT);
+        box(canvas, x, y, x + size, y + 37, 7, classicLight() ? theme.panelTop : SURFACE);
+        drawIcon(canvas, icon, classicTone(colour), x + (size - 33) / 2, y + 4, 33, 27);
+        if (state == null) text(canvas, "-", x + size - 4, y + 33, 10, classicTone(MUTED), numberFont, Paint.Align.RIGHT);
     }
 
     private void drawIcon(Canvas canvas, Drawable icon, int colour, float x, float y, int width, int height) {
@@ -529,13 +611,13 @@ final class DashboardView extends FrameLayout {
             path.lineTo(start + step - gap, y + height);
             path.lineTo(start, y + height);
             path.close();
-            paint.setColor(red ? 0xff523032 : classicColor(TRACK, p -> p.track));
+            paint.setColor(red ? (classicLight() ? 0xffe0b2b0 : 0xff523032) : classicColor(TRACK, p -> p.track));
             canvas.drawPath(path, paint);
             float fill = (float) Math.max(0, Math.min(1, amount * count - index));
             if (fill <= 0) continue;
             canvas.save();
             canvas.clipRect(start, y, start + (step - gap + slant) * fill, y + height);
-            paint.setColor(red ? RED : classicColor(tachometer ? ORANGE : AMBER, p -> p.accent));
+            paint.setColor(red ? classicTone(RED) : classicColor(tachometer ? ORANGE : AMBER, p -> p.accent));
             canvas.drawPath(path, paint);
             canvas.restore();
         }
@@ -547,7 +629,7 @@ final class DashboardView extends FrameLayout {
             drawGearText(canvas, gear, centre, baseline, size);
             return;
         }
-        float clipTop = top + (themedTacho == null ? 34 : 6), clipBottom = bottom - 4;
+        float clipTop = top + 6, clipBottom = bottom - 4;
         float offset = gearMotion.direction() * (clipBottom - clipTop);
         float progress = gearMotion.amount(now);
         canvas.save();
@@ -559,9 +641,20 @@ final class DashboardView extends FrameLayout {
     }
 
     private void drawGearText(Canvas canvas, String label, float centre, float baseline, float size) {
-        text(canvas, label, centre, baseline, size,
-                "N".equals(label) ? GREEN : "-".equals(label) ? MUTED : themedTacho == null ? classicColor(AMBER, p -> p.gear) : theme.gear,
-                numberFont, Paint.Align.CENTER);
+        boolean classic = themedTacho == null;
+        int color = "N".equals(label) ? classicTone(GREEN) : "-".equals(label) ? classicTone(MUTED)
+                : classic ? classicColor(AMBER, p -> p.gear) : theme.gear;
+        if (!classic && "N".equals(label))
+            color = PaletteFade.legible(ThemeProfile.lightSurface(theme.panelBottom) ? 0xff216739 : GREEN,
+                    theme.panelBottom);
+        else if (!classic && "-".equals(label)) color = reliefLabel(theme.panelBottom);
+        if (classic) {
+            paint.setTypeface(numberFont);
+            paint.setTextSize(size);
+            paint.getTextBounds(label, 0, label.length(), gearInk);
+            text(canvas, label, centre - (gearInk.left + gearInk.right) / 2f,
+                    baseline - (gearInk.top + gearInk.bottom) / 2f, size, color, numberFont, Paint.Align.LEFT);
+        } else text(canvas, label, centre, baseline, size, color, numberFont, Paint.Align.CENTER);
     }
 
     private void box(Canvas canvas, float left, float top, float right, float bottom, float radius, int color) {

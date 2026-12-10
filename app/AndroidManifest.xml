@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="it.antoniogiudice.ktm690dash" android:versionCode="50" android:versionName="0.4.36">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="it.antoniogiudice.ktm690dash" android:versionCode="62" android:versionName="0.4.37">
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="33" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

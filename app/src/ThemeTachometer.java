@@ -16,7 +16,8 @@ final class ThemeTachometer {
     private final PathMeasure measure;
     private final float length;
     private final float half;
-    private final int segments, accent, track;
+    private final int segments;
+    private int accent, track, scaleInk, redInk;
     private final Path rim, recess;
     private final Path[] segmentsBase, segmentsFace, segmentHighlight;
     private final Path tip = new Path(), tipFace = new Path(), tipHighlight = new Path();
@@ -47,8 +48,7 @@ final class ThemeTachometer {
         length = measure.getLength();
         half = theme.hook ? 15 : 14;
         segments = theme.segments;
-        accent = theme.accent;
-        track = theme.track;
+        applyPalette(theme);
         rim = new Path();
         recess = new Path();
         fillPath(rim, 0, length, half + 6, -half - 6, 256);
@@ -71,6 +71,15 @@ final class ThemeTachometer {
             scaleX[i] = pos[0] + tangent[1] * (half + 17);
             scaleY[i] = pos[1] - tangent[0] * (half + 17) + 4;
         }
+    }
+
+    void applyPalette(ThemeProfile profile) {
+        accent = profile.accent;
+        track = profile.track;
+        int surface = profile.background;
+        boolean light = ThemeProfile.lightSurface(surface);
+        scaleInk = PaletteFade.legible(light ? ThemeProfile.LIGHT_LABEL : 0xffcad5de, surface);
+        redInk = PaletteFade.legible(light ? 0xffaa2420 : 0xffff9586, surface);
     }
 
     private float start(int i) { return length * i / segments + 1.4f; }
@@ -123,7 +132,7 @@ final class ThemeTachometer {
         paint.setTextSize(15);
         paint.setTextAlign(Paint.Align.CENTER);
         for (int i = 0; i <= 9; i++) {
-            paint.setColor(i >= 8 ? 0xffff9586 : 0xffcad5de);
+            paint.setColor(i >= 8 ? redInk : scaleInk);
             c.drawText(Integer.toString(i), scaleX[i], scaleY[i], paint);
         }
     }

@@ -12,7 +12,7 @@ final class RideHistory {
         this.preferences = preferences;
         // A checkpoint left by an interrupted process is a completed session on the next launch.
         RideStats pending = read(PENDING);
-        if (pending.available()) finish(preferences.edit(), pending).apply();
+        if (pending.available()) finish(preferences.edit().remove(RideChart.LAST_KEY), pending).apply();
     }
 
     RideStats last() { return read(LAST); }
@@ -31,6 +31,7 @@ final class RideHistory {
     }
 
     void restore(SharedPreferences.Editor editor, RideStats last, RideStats total) {
+        editor.remove(RideChart.LAST_KEY);
         write(editor, LAST, last);
         write(editor, TOTAL, total);
         editor.remove(PENDING + "_km").remove(PENDING + "_ms").remove(PENDING + "_max");

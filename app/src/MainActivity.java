@@ -93,6 +93,7 @@ public final class MainActivity extends Activity {
     private DashboardView dashboard;
     private RetroTripGesture retroTripGesture;
     private AppShortcuts appShortcuts;
+    private int actionTile = PANEL, obdIdleTile = GRAY, actionStatus = MUTED, actionDemoStatus = ORANGE;
     private DashboardReturnButton returnButton;
     private boolean shortcutActive;
     private Intent pendingShortcut;
@@ -105,6 +106,8 @@ public final class MainActivity extends Activity {
     private long lampAt;
     private int lampByte, lampCount;
     private boolean lampOwnsTrace;
+    private final ObdDiagnostics obdDiagnostics = new ObdDiagnostics();
+    private final RideChart.Recorder rideChart = new RideChart.Recorder();
     private final ObdTrace obdTrace = new ObdTrace();
     private boolean started;
     private boolean dedicatedHome;
@@ -200,6 +203,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onResume() {
         super.onResume();
+        ThemeStore.start(this);
         shortcutActive = false;
         returnButton.hide();
         dedicatedHome = PowerMonitor.isDefaultHome(this);
@@ -219,6 +223,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onPause() {
         cancelRetroTrip();
+        ThemeStore.stop(this);
         super.onPause();
     }
 
@@ -268,6 +273,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onDestroy() {
+        ThemeStore.detach(this);
         cancelRetroTrip();
         obdTrace.stop();
         unregisterReceiver(powerChanges);
@@ -364,6 +370,7 @@ public final class MainActivity extends Activity {
                     resetTrip();
                 });
         builtDashboard.setRetroTripListener(retroTripGesture);
+        builtDashboard.setFrameDrawnListener(obdDiagnostics::frameDrawn);
         ThemeStore.load(this, dashboard);
         page.addView(dashboard, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -381,7 +388,7 @@ public final class MainActivity extends Activity {
         HoldAction.attach(connect, this::showMaintenance, obdControl.holdEffect);
         ImageButton stats = iconAction(R.drawable.ic_stats, "Statistiche", PANEL, PEARL, this::showStats);
         actions.addView(connect, new LinearLayout.LayoutParams(controlSize, controlSize));
-        appShortcuts = new AppShortcuts(this, controlSize, dp(4), () -> actionBackground(PANEL), PEARL,
+        appShortcuts = new AppShortcuts(this, controlSize, dp(4), () -> actionBackground(actionTile), PEARL,
                 this::openShortcut);
         LinearLayout.LayoutParams shortcutParams = new LinearLayout.LayoutParams(1, controlSize, 2);
         shortcutParams.leftMargin = dp(4);
@@ -394,11 +401,39 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams toolbarParams = new LinearLayout.LayoutParams(-1, controlSize);
         toolbarParams.topMargin = dp(3);
         page.addView(actions, toolbarParams);
+        builtDashboard.setOnPaletteChanged(profile -> recolorActions(profile, page, stats));
         builtDashboard.setOnRetroChanged(retro -> {
             if (retroTripGesture != null) retroTripGesture.cancel();
             render();
         });
         render();
+    }
+
+    private void recolorActions(ThemeProfile profile, View page, ImageButton stats) {
+        int base = profile == null ? BLACK : profile.background;
+        actionTile = profile == null ? PANEL : profile.panelTop;
+        obdIdleTile = profile == null ? GRAY : profile.track;
+        int icons = actionInk(actionTile);
+        page.setBackgroundColor(base);
+        stats.setBackground(actionBackground(actionTile));
+        stats.setColorFilter(icons);
+        appShortcuts.recolor(icons);
+        actionStatus = profile == null ? MUTED : actionInk(base);
+        int accent = profile == null ? ORANGE : profile.accent;
+        actionDemoStatus = ThemeProfile.contrast(accent, base) >= 4.5 ? accent : actionStatus;
+        status.setTextColor(demo ? actionDemoStatus : actionStatus);
+        recolorObd();
+    }
+
+    private static int actionInk(int background) {
+        return ThemeProfile.contrast(ThemeProfile.LIGHT_INK, background)
+                > ThemeProfile.contrast(PEARL, background) ? ThemeProfile.LIGHT_INK : PEARL;
+    }
+
+    private void recolorObd() {
+        int tile = obdConnected ? ORANGE : obdIdleTile;
+        connect.setColorFilter(actionInk(tile));
+        connect.setBackground(actionBackground(tile));
     }
 
     private void openShortcut(Intent intent) {
@@ -511,8 +546,12 @@ public final class MainActivity extends Activity {
     }
 
     private void maintenanceEntry(LinearLayout group, String title, String hint, Runnable action) {
+        maintenanceEntry(group,title,hint,null,action);
+    }
+
+    private void maintenanceEntry(LinearLayout group, String title, String hint, View quickControl, Runnable action) {
         if(group.getChildCount()>1)panels.divider(group);
-        panels.entry(group,title,hint,() -> {
+        panels.entry(group,title,hint,quickControl,() -> {
             AlertDialog current=maintenanceMenu;
             if(current!=null)current.dismiss();
             action.run();
@@ -526,7 +565,8 @@ public final class MainActivity extends Activity {
         LinearLayout dash=panels.card("CRUSCOTTO"), power=panels.card("ALIMENTAZIONE E DATI");
         LinearLayout androidGroup=panels.card("ANDROID E CONNESSIONI"), version=panels.card("VERSIONE");
         maintenanceEntry(dash,"Spie","Interruttori e intervalli di lettura OBD",this::showWarningLamps);
-        maintenanceEntry(dash,"Tema cruscotto","Classico, Rilievo 3D e temi importati",() -> ThemeStore.show(this,dashboard));
+        maintenanceEntry(dash,"Tema cruscotto","Scegli il tema",
+                ThemeStore.quickDayNight(this),() -> ThemeStore.show(this,dashboard));
         if(!stock)maintenanceEntry(dash,"Tasto Bixby","Cambio rapido tra le app",this::showBixbySettings);
         maintenanceEntry(dash,"Ripristina dashboard","Torna alla visualizzazione a tutto schermo",this::restoreImmersive);
         maintenanceEntry(dash,demo?"Esci dalla demo":"Modalità demo","Prova con dati simulati",this::toggleDemo);
@@ -535,6 +575,8 @@ public final class MainActivity extends Activity {
             maintenanceEntry(power,"Schermo sotto carica","Evita l’attenuazione mentre è alimentato",this::showScreenWhilePowered);
         }
         maintenanceEntry(power,"Backup generale","Statistiche, temi personali e impostazioni Spie",this::showStatsBackup);
+        maintenanceEntry(androidGroup,"Diagnostica OBD","Intervalli reali, risposte e visualizzazione",
+                () -> ObdDiagnosticsDialog.show(this, obdDiagnostics, demo));
         maintenanceEntry(androidGroup,"Bluetooth","Impostazioni e adattatore OBD",this::openBluetoothSettings);
         maintenanceEntry(androidGroup,"Wi-Fi","Reti e connessione",() -> startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)));
         maintenanceEntry(androidGroup,"Impostazioni Android","Apri le impostazioni del telefono",() -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
@@ -1005,7 +1047,11 @@ public final class MainActivity extends Activity {
         RideStats last=demo?new RideStats(128.4,8_520_000,112):rideHistory.last();
         RideStats total=demo?new RideStats(2486.7,176_160_000,150):rideHistory.total();
         LinearLayout left=panels.stack(),right=panels.stack(),body=panels.stack();
-        panels.addCard(left,statsCard("Ultimo viaggio",last));
+        LinearLayout lastCard=statsCard("Ultimo viaggio",last);
+        panels.divider(lastCard);
+        panels.entry(lastCard,"Grafico ultimo viaggio",demo?"Dati simulati":"Velocità, giri e temperatura liquido",
+                () -> RideChartDialog.show(this, demo ? RideChart.demo() : RideChart.load(getPreferences(MODE_PRIVATE)), demo));
+        panels.addCard(left,lastCard);
         panels.addCard(right,statsCard("Totale storico",total));
         body.addView(panels.columns(left,right));
         TextView note=panels.text(demo?"Dati simulati":last.available()?"Viaggi conclusi":"Nessun viaggio concluso",12,DashPanels.MUTED,false);
@@ -1359,8 +1405,10 @@ public final class MainActivity extends Activity {
     private void stopSession(boolean flush) {
         Connection session = current;
         current = null;
+        obdDiagnostics.connectionBoundary();
         if (session != null) {
             session.cancel();
+            if (powered) rideChart.sample(SystemClock.elapsedRealtime(), null, null, null);
             saveSession(session, flush);
         } else if (flush) {
             saveTrip(true);
@@ -1401,13 +1449,21 @@ public final class MainActivity extends Activity {
                     render();
                 });
                 new ObdSession(active.getInputStream(), active.getOutputStream(), new ObdSession.Listener() {
+                    @Override public void diagnostic(Metric metric, long startedMs, long decodedMs,
+                                                     ObdDiagnostics.Result result) {
+                        ui.post(() -> {
+                            if (current == Connection.this) obdDiagnostics.completed(metric, startedMs, decodedMs, result);
+                        });
+                    }
+
                     @Override public void reading(Metric metric, Double value, String source) {
                         long timestamp = SystemClock.elapsedRealtime();
+                        long enqueued = ObdDiagnostics.now();
                         ui.post(() -> {
                             if (current != Connection.this) return;
                             if (metric == Metric.MIL && !WarningLamps.enabled(warningLamps, WarningLamps.ENGINE)
                                     || metric == Metric.SIDESTAND && !WarningLamps.enabled(warningLamps, WarningLamps.SIDESTAND)) return;
-                            readings.put(metric, new Reading(value, source, timestamp));
+                            readings.put(metric, new Reading(value, source, timestamp, enqueued));
                             if (metric == Metric.SPEED) recordSpeed(Connection.this, value, timestamp);
                             if (started && (metric == Metric.RPM || metric == Metric.SPEED
                                     || metric == Metric.MIL || metric == Metric.SIDESTAND)) render();
@@ -1503,7 +1559,7 @@ public final class MainActivity extends Activity {
 
     private void render() {
         if (!message.contentEquals(status.getText())) status.setText(message);
-        status.setTextColor(demo ? ORANGE : MUTED);
+        status.setTextColor(demo ? actionDemoStatus : actionStatus);
         String connectionAction = current != null ? "Disconnetti OBD" : "Connetti OBD";
         if (!connectionAction.contentEquals(connect.getContentDescription())) {
             connect.setContentDescription(connectionAction);
@@ -1511,8 +1567,7 @@ public final class MainActivity extends Activity {
         }
         if (!Boolean.valueOf(obdConnected).equals(connect.getTag())) {
             connect.setTag(obdConnected);
-            connect.setColorFilter(obdConnected ? BLACK : PEARL);
-            connect.setBackground(actionBackground(obdConnected ? ORANGE : GRAY));
+            recolorObd();
         }
         long now = SystemClock.elapsedRealtime();
         Double voltage = freshValue(Metric.VOLTAGE, now);
@@ -1524,6 +1579,12 @@ public final class MainActivity extends Activity {
         String time = android.text.format.DateFormat.getTimeFormat(this)
                 .format(new java.util.Date());
         double tripKm = (demo ? demoTrips : rideTrips)[selectedTrip].kilometres();
+        if (!demo) {
+            for (Metric metric : ObdDiagnostics.METRICS) {
+                Reading latest = readings.get(metric);
+                if (latest != null) obdDiagnostics.applied(metric, freshValue(metric, now) != null, latest.diagnosticStamp);
+            }
+        }
         dashboard.update(rpm, freshValue(Metric.THROTTLE, now),
                 display(Metric.SPEED, now), display(Metric.GEAR, now), freshValue(Metric.COOLANT, now),
                 display(Metric.VOLTAGE, now), adapterVoltage, freshValue(Metric.INTAKE, now),
@@ -1556,6 +1617,7 @@ public final class MainActivity extends Activity {
     private void recordSpeed(Connection session, Double value, long timestamp) {
         for (TripMeter trip : rideTrips) trip.sample(value, timestamp);
         ride.sample(value, timestamp);
+        rideChart.sample(timestamp, value, freshValue(Metric.RPM, timestamp), freshValue(Metric.COOLANT, timestamp));
         if (timestamp - session.lastCheckpoint < RIDE_CHECKPOINT_MS && session.lastCheckpoint != 0) return;
         RideStats stats = ride.snapshot();
         if (!stats.available()) return;
@@ -1585,14 +1647,19 @@ public final class MainActivity extends Activity {
     private void finishRide(boolean flush) {
         RideStats stats = ride.snapshot();
         ride = new RideStats.Recorder();
-        if (stats.available()) persist(rideHistory.finish(tripEditor(), stats), flush);
+        SharedPreferences.Editor editor = tripEditor();
+        rideHistory.finish(editor, stats);
+        rideChart.finish(editor, stats.available());
+        if (stats.available()) persist(editor, flush);
     }
 
     private void saveSession(Connection session, boolean flush) {
         SharedPreferences.Editor editor = tripEditor();
         if (powered) rideHistory.checkpoint(editor, ride.snapshot());
         else {
-            rideHistory.finish(editor, ride.snapshot());
+            RideStats stats = ride.snapshot();
+            rideHistory.finish(editor, stats);
+            rideChart.finish(editor, stats.available());
             ride = new RideStats.Recorder();
         }
         if (!readings.isEmpty()) {
@@ -1624,8 +1691,12 @@ public final class MainActivity extends Activity {
         final Double value;
         final String source;
         final long time;
+        final long diagnosticStamp;
 
-        Reading(Double value, String source, long time) {
+        Reading(Double value, String source, long time) { this(value, source, time, -1); }
+
+        Reading(Double value, String source, long time, long diagnosticStamp) {
+            this.diagnosticStamp = diagnosticStamp;
             this.value = value;
             this.source = source;
             this.time = time;

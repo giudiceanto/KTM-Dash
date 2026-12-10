@@ -16,9 +16,9 @@ final class ThemeProfile {
     static final ThemeProfile RETRO7 = new ThemeProfile("Retro 7", true, false);
     static final ThemeProfile CLASSIC = new ThemeProfile("Classico", false, true);
     static final int SPEED_WHITE = 0xfff2f6f8;
-    static final String[] PALETTE_KEYS = {"background", "panelTop", "panelBottom", "accent", "gear", "track", "speed"};
+    static final String[] PALETTE_KEYS = {"background", "panelTop", "panelBottom", "accent", "gear", "track", "speed", "readouts"};
     final String name;
-    final int background, panelTop, panelBottom, accent, gear, track, speedColor;
+    final int background, panelTop, panelBottom, accent, gear, track, speedColor, readoutColor;
     final boolean hook, retro, classic;
     final int speedX, rpmX, gearX, speedSize, gearSize, segments, lean;
 
@@ -32,6 +32,7 @@ final class ThemeProfile {
         gear = classic ? 0xffffb45f : 0xffffa361;
         track = classic ? 0xff343e47 : 0xff39434c;
         speedColor = SPEED_WHITE;
+        readoutColor = SPEED_WHITE;
         hook = !classic && !retro; speedX = 455; rpmX = 204; gearX = 779;
         speedSize = 141; gearSize = 94; segments = 36; lean = 12;
     }
@@ -60,6 +61,7 @@ final class ThemeProfile {
         gear = color(c, "gear", base.gear);
         track = color(c, "track", base.track);
         speedColor = color(c, "speed", SPEED_WHITE);
+        readoutColor = color(c, "readouts", classic ? defaultReadoutColor(background) : SPEED_WHITE);
         JSONObject l = json.has("layout") ? json.getJSONObject("layout") : new JSONObject();
         keys(l, "speedX", "rpmX", "gearX", "speedSize", "gearSize", "segments", "lean");
         speedX = number(l, "speedX", RELIEF.speedX, 433, 477);
@@ -76,19 +78,46 @@ final class ThemeProfile {
     }
 
     int[] palette() {
-        return new int[]{background, panelTop, panelBottom, accent, gear, track, speedColor};
+        return new int[]{background, panelTop, panelBottom, accent, gear, track, speedColor, readoutColor};
     }
+
+    static final int LIGHT_INK = 0xff161c22;
+    static final int LIGHT_LABEL = 0xff39444f;
+
+    static int[] classicDayPalette() {
+        return new int[]{0xffedf0f3, 0xffdce2e8, 0xffe6ebf0, 0xffa53a00,
+                LIGHT_INK, 0xffa9b5c1, LIGHT_INK, LIGHT_INK};
+    }
+
+    boolean builtIn() { return this == CLASSIC || this == RELIEF || this == RETRO7; }
+
+    int[] defaultDayPalette() {
+        if (this == CLASSIC) return classicDayPalette();
+        if (this == RELIEF) return new int[]{0xffedf0f3, 0xfff9fafb, 0xffd5dde5, 0xffa53a00,
+                LIGHT_INK, 0xffa9b5c1, LIGHT_INK, LIGHT_INK};
+        if (this == RETRO7) return new int[]{0xffe6ebf0, 0xfffafbfc, 0xffdce3e9, 0xffa53a00,
+                LIGHT_INK, 0xff99a8b6, LIGHT_INK, LIGHT_INK};
+        return palette();
+    }
+
+    static int defaultReadoutColor(int background) { return lightSurface(background) ? LIGHT_INK : SPEED_WHITE; }
+
+    static boolean lightSurface(int color) { return luminance(color) >= .53; }
 
     boolean hasReadableContrast() {
-        return readablePalette(palette());
+        return readablePalette(palette(), classic);
     }
 
-    static boolean readablePalette(int[] p) {
-        return contrast(0xffaab8c4, p[0]) >= 4.5 && contrast(0xffaab8c4, p[1]) >= 4.5
-                && contrast(0xffaab8c4, p[2]) >= 4.5 && contrast(p[3], p[0]) >= 4.5
+    static boolean readablePalette(int[] p) { return readablePalette(p, false); }
+
+    static boolean readablePalette(int[] p, boolean classic) {
+        int label = lightSurface(p[0]) ? LIGHT_LABEL : 0xffaab8c4;
+        return contrast(label, p[0]) >= 4.5 && contrast(label, p[1]) >= 4.5
+                && contrast(label, p[2]) >= 4.5 && contrast(p[3], p[0]) >= 4.5
                 && contrast(p[4], p[1]) >= 4.5 && contrast(p[4], p[2]) >= 4.5
                 && contrast(p[6], p[0]) >= 4.5 && contrast(p[6], p[1]) >= 4.5
-                && contrast(p[6], p[2]) >= 4.5;
+                && contrast(p[6], p[2]) >= 4.5 && contrast(p[7], p[0]) >= 4.5
+                && contrast(p[7], p[1]) >= 4.5 && contrast(p[7], p[2]) >= 4.5;
     }
 
     JSONObject asJson(String newName, int[] p) throws JSONException {
@@ -102,6 +131,13 @@ final class ThemeProfile {
                 .put("tachometer", hook ? "hook" : "straight").put("colors", c).put("layout", l);
     }
 
+    boolean sameLayout(ThemeProfile other) {
+        return other != null && hook == other.hook && retro == other.retro && classic == other.classic
+                && speedX == other.speedX && rpmX == other.rpmX && gearX == other.gearX
+                && speedSize == other.speedSize && gearSize == other.gearSize
+                && segments == other.segments && lean == other.lean;
+    }
+
     ThemeProfile preview(int[] palette) { return new ThemeProfile(this, palette); }
 
     private ThemeProfile(ThemeProfile base, int[] p) {
@@ -110,7 +146,7 @@ final class ThemeProfile {
         speedX = base.speedX; rpmX = base.rpmX; gearX = base.gearX;
         speedSize = base.speedSize; gearSize = base.gearSize; segments = base.segments; lean = base.lean;
         background = p[0]; panelTop = p[1]; panelBottom = p[2]; accent = p[3];
-        gear = p[4]; track = p[5]; speedColor = p[6];
+        gear = p[4]; track = p[5]; speedColor = p[6]; readoutColor = p[7];
     }
 
     static String hex(int color) {
@@ -179,7 +215,7 @@ final class ThemeProfile {
         return Color.parseColor(s);
     }
 
-    private static double contrast(int a, int b) {
+    static double contrast(int a, int b) {
         double aa = luminance(a) + .05, bb = luminance(b) + .05;
         return Math.max(aa, bb) / Math.min(aa, bb);
     }
