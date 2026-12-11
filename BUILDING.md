@@ -1,6 +1,6 @@
 # Build KTM DashOS from source
 
-This checkout contains the Android app only. It tracks the application code of **0.4.38**; the portable build creates a separate **KTM DashOS Dev** APK, not a byte-for-byte reproduction of the official platform-signed APK.
+This checkout contains the Android app only. It tracks the application code of **0.4.39**; the portable build creates a separate **KTM DashOS Dev** APK, not a byte-for-byte reproduction of the official platform-signed APK.
 
 ## Requirements
 
@@ -61,11 +61,13 @@ for Android 13 and later. Its application ID stays
 `it.antoniogiudice.ktm690dash.stock`, preserving continuity with earlier Android
 builds signed with the same key. It is not a Home replacement and does not
 include the Galaxy-specific device administrator, boot receivers, Bixby
-accessibility service, power service, or in-app APK installer. The only
-requested app permission is **Nearby devices** (`BLUETOOTH_CONNECT`) for a
-paired Bluetooth Classic OBD adapter. Android may separately ask the user to
-allow the app holding the APK (e.g. their browser) to install apps; the Global
-app itself does not request that permission. Telemetry depends on the adapter
+accessibility service or power service. **Nearby devices**
+(`BLUETOOTH_CONNECT`) is used for paired Bluetooth Classic OBD adapters.
+The official Global APK also has a GitHub updater (Internet access and
+Android's per-app permission to request an installation). It only selects
+Global assets and checks the package ID, version, digest and signing
+certificate before offering installation. Android still requires the user's
+confirmation. Neither root nor silent installation is used. Telemetry depends on the adapter
 and the motorcycle ECU, and KTM-specific CAN readings are not universal.
 
 Use a persistent private signing key and keep its password out of the

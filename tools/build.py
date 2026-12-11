@@ -66,6 +66,8 @@ def global_manifest(path):
     root.append(galaxy.find("uses-sdk"))
     ET.SubElement(root, "uses-feature", {A + "name": "android.hardware.bluetooth", A + "required": "false"})
     ET.SubElement(root, "uses-permission", {A + "name": "android.permission.BLUETOOTH_CONNECT"})
+    for permission in ("android.permission.INTERNET", "android.permission.REQUEST_INSTALL_PACKAGES"):
+        ET.SubElement(root, "uses-permission", {A + "name": permission})
     # Shortcut discovery: launchable apps and the Android Settings activity.
     queries = ET.SubElement(root, "queries")
     query = ET.SubElement(queries, "intent")
@@ -81,6 +83,11 @@ def global_manifest(path):
         A + "name": ORIGINAL_ID + ".MainActivity", A + "exported": "true",
         A + "launchMode": "singleTask", A + "screenOrientation": "sensorLandscape",
         A + "configChanges": "orientation|screenSize|keyboardHidden",
+    })
+    ET.SubElement(app, "provider", {
+        A + "name": ORIGINAL_ID + ".DashUpdateFile",
+        A + "authorities": GLOBAL_ID + ".update",
+        A + "exported": "false", A + "grantUriPermissions": "true",
     })
     launch = ET.SubElement(activity, "intent-filter")
     ET.SubElement(launch, "action", {A + "name": "android.intent.action.MAIN"})

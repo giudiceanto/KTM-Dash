@@ -592,7 +592,8 @@ public final class MainActivity extends Activity {
         maintenanceEntry(androidGroup,"Impostazioni Android","Apri le impostazioni del telefono",() -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
         maintenanceEntry(androidGroup,"Mostra barre Android","Visualizza le barre di sistema",() -> {maintenance=true; applyImmersiveMode();});
         if(!stock)maintenanceEntry(androidGroup,"Apri launcher originale","Torna alla schermata Home di Android",this::openOriginalHome);
-        if(!stock)maintenanceSubmenu(version,"Cerca aggiornamenti","Controlla le release su GitHub",() -> {
+        if(DashUpdates.supportsPackage(getPackageName()))maintenanceSubmenu(version,"Cerca aggiornamenti",
+                stock ? "Controlla le release Global su GitHub" : "Controlla le release su GitHub",() -> {
             if(dashUpdates==null) dashUpdates=new DashUpdates(this);
             dashUpdates.check();
         });
