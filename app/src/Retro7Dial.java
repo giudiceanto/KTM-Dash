@@ -153,10 +153,10 @@ final class Retro7Dial {
     }
 
     private void tach(Canvas c, double rpm) {
-        float upto = ARC_START + ARC_SWEEP * (float) Math.max(0, Math.min(1, rpm / 9000));
+        float upto = ARC_START + ARC_SWEEP * (float) TachoScale.fill(rpm);
         for (int i = 0; i < dialDark.length; i++) {
             float a = dialStart(i), end = dialEnd(i);
-            boolean red = i * 9000 >= 7500 * theme.segments;
+            boolean red = TachoScale.isRedSegment(i, theme.segments);
             int dark = red ? 0xff672930 : theme.track;
             int lit = red ? RED : theme.accent;
             fill(c, dialDark[i], dark);
@@ -170,13 +170,13 @@ final class Retro7Dial {
                 fill(c, tip, lit); fill(c, tipFace, blend(lit, TEXT, .22f));
             }
         }
-        for (int i = 0; i <= 9; i++) {
-            double a = Math.toRadians(ARC_START + i * ARC_SWEEP / 9f);
+        for (int i = 0; i <= TachoScale.MAX_MARK; i++) {
+            double a = Math.toRadians(ARC_START + i * ARC_SWEEP / TachoScale.MAX_MARK);
             float x = (float) Math.cos(a), y = (float) Math.sin(a);
-            boolean labelled = i % 2 == 0 || i == 9;
+            boolean labelled = i % 2 == 0 || i == TachoScale.MAX_MARK;
             line(c, CX + x * (RIM_INNER - 8), CY + y * (RIM_INNER - 8), CX + x * (RIM_INNER - 2), CY + y * (RIM_INNER - 2), OFF, labelled ? 1.65f : 1);
             if (labelled) text(c, Integer.toString(i), CX + x * (RIM_INNER - 15), CY + y * (RIM_INNER - 15) + 5.2f,
-                    16, i == 9 ? dangerInk : ink, labels, Paint.Align.CENTER);
+                    16, TachoScale.isRedMark(i) ? dangerInk : ink, labels, Paint.Align.CENTER);
         }
     }
 

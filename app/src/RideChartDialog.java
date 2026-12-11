@@ -84,7 +84,7 @@ final class RideChartDialog {
         private final Path[] traces = {new Path(), new Path(), new Path()};
         private final Path[] dots = {new Path(), new Path(), new Path()};
         private final double[] minimum = {0, 0, 0};
-        private final double[] maximum = {120, 9000, 120};
+        private final double[] maximum = {120, TachoScale.MAX_RPM, 120};
         private final float density;
         final long start, end, last;
         long cursor;

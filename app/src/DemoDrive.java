@@ -25,7 +25,7 @@ final class DemoDrive {
         double load = t * t * (3 - 2 * t);
         double speed = SPEED_START[gear] + (SPEED_END[gear] - SPEED_START[gear]) * load;
         double rpmStart = gear == 0 ? 1450 : 2950 + gear * 360;
-        double rpmTop = gear == 0 ? 2400 : gear >= 5 ? 9000 : 5700 + gear * 470;
+        double rpmTop = gear == 0 ? 2400 : gear >= 5 ? TachoScale.MAX_RPM : 5700 + gear * 470;
         double throttleStart = gear == 0 ? 4 : 12;
         double throttleTop = gear == 0 ? 17 : gear >= 5 ? 100 : 55 + gear * 8;
         return new Sample(gear, speed, rpmStart + (rpmTop - rpmStart) * load,

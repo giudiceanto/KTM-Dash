@@ -31,8 +31,6 @@ final class DashboardView extends FrameLayout {
     private final Typeface unitFont;
     private final Typeface numberFont;
     private final Typeface labelFont;
-    private static final int RPM_MAX = 9000;
-    private static final int RPM_ACCENT = 7500;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -390,7 +388,7 @@ final class DashboardView extends FrameLayout {
 
     private void reliefDial(Canvas c) {
         long now = SystemClock.uptimeMillis();
-        themedTacho.draw(c, rpmBar.valueAt(now) / RPM_MAX, numberFont);
+        themedTacho.draw(c, TachoScale.fill(rpmBar.valueAt(now)), numberFont);
         if (rpmBar.moving(now)) postInvalidateOnAnimation();
         text(c, "GIRI / MIN", theme.rpmX, 209, 15, reliefLabel(theme.background), labelFont, Paint.Align.CENTER);
         text(c, rpmText(), theme.rpmX, 245, 35, theme.readoutColor, numberFont, Paint.Align.CENTER);
@@ -486,14 +484,14 @@ final class DashboardView extends FrameLayout {
         float length = width - 50;
         float barY = dialY + 23;
         long frameTime = SystemClock.uptimeMillis();
-        bar(canvas, left, barY, length, Math.min(tachometerPixels / scaleY, 34), 36,
-                rpmBar.valueAt(frameTime) / RPM_MAX, true);
+        bar(canvas, left, barY, length, Math.min(tachometerPixels / scaleY, 34), TachoScale.DEFAULT_SEGMENTS,
+                TachoScale.fill(rpmBar.valueAt(frameTime)), true);
         if (rpmBar.moving(frameTime)) postInvalidateOnAnimation();
-        int tickStep = landscape ? 1 : 3;
-        for (int tick = 0; tick <= 9; tick += tickStep) {
-            float x = left + tick * (length - 6) / 9 + 2;
+        int tickStep = landscape ? 1 : 2;
+        for (int tick = 0; tick <= TachoScale.MAX_MARK; tick += tickStep) {
+            float x = left + tick * (length - 6) / TachoScale.MAX_MARK + 2;
             text(canvas, Integer.toString(tick), x, barY - 6, 14,
-                    tick >= 8 ? classicTone(RED) : classicTone(MUTED), numberFont, Paint.Align.CENTER);
+                    TachoScale.isRedMark(tick) ? classicTone(RED) : classicTone(MUTED), numberFont, Paint.Align.CENTER);
         }
 
         float gearX = landscape ? 732 : 310;
@@ -603,7 +601,7 @@ final class DashboardView extends FrameLayout {
         float slant = tachometer ? 4 : 3;
         float gap = tachometer ? 3 : 4;
         for (int index = 0; index < count; index++) {
-            boolean red = tachometer && index * RPM_MAX >= RPM_ACCENT * count;
+            boolean red = tachometer && TachoScale.isRedSegment(index, count);
             float start = x + index * step;
             path.reset();
             path.moveTo(start + slant, y);

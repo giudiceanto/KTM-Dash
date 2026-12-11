@@ -34,7 +34,7 @@ final class ThemeProfile {
         speedColor = SPEED_WHITE;
         readoutColor = SPEED_WHITE;
         hook = !classic && !retro; speedX = 455; rpmX = 204; gearX = 779;
-        speedSize = 141; gearSize = 94; segments = 36; lean = 12;
+        speedSize = 141; gearSize = 94; segments = TachoScale.DEFAULT_SEGMENTS; lean = 12;
     }
 
     private ThemeProfile(JSONObject json) throws JSONException {

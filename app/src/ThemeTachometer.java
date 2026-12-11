@@ -22,7 +22,7 @@ final class ThemeTachometer {
     private final Path[] segmentsBase, segmentsFace, segmentHighlight;
     private final Path tip = new Path(), tipFace = new Path(), tipHighlight = new Path();
     private final float[] pos = new float[2], tangent = new float[2];
-    private final float[] scaleX = new float[10], scaleY = new float[10];
+    private final float[] scaleX = new float[TachoScale.MAX_MARK + 1], scaleY = new float[TachoScale.MAX_MARK + 1];
 
     ThemeTachometer(ThemeProfile theme) {
         Path center = new Path();
@@ -65,8 +65,8 @@ final class ThemeTachometer {
             fillPath(segmentsFace[i], a, b, half, 4, 16);
             fillPath(segmentHighlight[i], a, b, half, half - 2, 16);
         }
-        for (int i = 0; i <= 9; i++) {
-            float d = length * i / 9;
+        for (int i = 0; i <= TachoScale.MAX_MARK; i++) {
+            float d = length * i / TachoScale.MAX_MARK;
             measure.getPosTan(d, pos, tangent);
             scaleX[i] = pos[0] + tangent[1] * (half + 17);
             scaleY[i] = pos[1] - tangent[0] * (half + 17) + 4;
@@ -108,7 +108,7 @@ final class ThemeTachometer {
         fill(c, recess, 0xff0a0c0e);
         double value = Math.max(0, Math.min(1, amount));
         for (int i = 0; i < segments; i++) {
-            boolean red = i * 9000 >= 7500 * segments;
+            boolean red = TachoScale.isRedSegment(i, segments);
             int empty = red ? EMPTY_RED : track;
             int lit = red ? RED : accent;
             fill(c, segmentsBase[i], empty);
@@ -131,8 +131,8 @@ final class ThemeTachometer {
         paint.setTypeface(font);
         paint.setTextSize(15);
         paint.setTextAlign(Paint.Align.CENTER);
-        for (int i = 0; i <= 9; i++) {
-            paint.setColor(i >= 8 ? redInk : scaleInk);
+        for (int i = 0; i <= TachoScale.MAX_MARK; i++) {
+            paint.setColor(TachoScale.isRedMark(i) ? redInk : scaleInk);
             c.drawText(Integer.toString(i), scaleX[i], scaleY[i], paint);
         }
     }
