@@ -333,6 +333,7 @@ final class DayNightTheme implements SensorEventListener {
         AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(MODES[modeIndex(draft.mode)]).setView(scroll)
                 .setNegativeButton("Annulla", (d, w) -> chooseMode(copy, back))
                 .setPositiveButton("Salva", null).create();
+        dialog.setOnCancelListener(ignored -> chooseMode(copy, back));
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String a = first.getText().toString().trim(), b = second.getText().toString().trim();
             int day = parseTime(a), night = parseTime(b);
@@ -346,11 +347,11 @@ final class DayNightTheme implements SensorEventListener {
             if (draft.mode == SCHEDULE) draft.tunnel = tunnel.isChecked();
             if (saveSafely(draft)) { dialog.dismiss(); show(copy, back); }
         }));
-        dialog.show();
+        InlineEditText.showDialog(dialog);
     }
 
     private EditText field(String label, String value) {
-        EditText field = new EditText(activity);
+        EditText field = new InlineEditText(activity);
         field.setHint(label);
         field.setContentDescription(label);
         field.setInputType(InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_TIME);

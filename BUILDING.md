@@ -1,6 +1,6 @@
 # Build KTM DashOS from source
 
-This checkout contains the Android app only. It tracks the application code of **0.4.37**; the portable build creates a separate **KTM DashOS Dev** APK, not a byte-for-byte reproduction of the official platform-signed APK.
+This checkout contains the Android app only. It tracks the application code of **0.4.38**; the portable build creates a separate **KTM DashOS Dev** APK, not a byte-for-byte reproduction of the official platform-signed APK.
 
 ## Requirements
 

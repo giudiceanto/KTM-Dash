@@ -8,6 +8,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -88,6 +90,11 @@ final class DashPanels {
         r.setFocusable(true);r.setOnClickListener(v -> action.run());card.addView(r);
     }
     AlertDialog open(String title,String subtitle,View body,String action,Runnable onAction) {
+        return open(title, subtitle, body, action, onAction, false);
+    }
+
+    AlertDialog open(String title,String subtitle,View body,String action,Runnable onAction,
+                     boolean expandLandscape) {
         final AlertDialog dialog=new AlertDialog.Builder(context).create();
         LinearLayout outer=stack();outer.setBackground(shape(BG,DIVIDER,15));
         outer.setPadding(dp(15),dp(10),dp(15),dp(9));
@@ -106,8 +113,23 @@ final class DashPanels {
         Window win=dialog.getWindow();
         if(win!=null){
             win.setBackgroundDrawableResource(android.R.color.transparent);
-            win.setLayout(context.getResources().getDisplayMetrics().widthPixels-dp(18),
-                    context.getResources().getDisplayMetrics().heightPixels-dp(22));
+            int width = context.getResources().getDisplayMetrics().widthPixels - dp(18);
+            int height = context.getResources().getDisplayMetrics().heightPixels - dp(22);
+            android.graphics.Rect bounds = context.getWindowManager().getCurrentWindowMetrics().getBounds();
+            if (expandLandscape && bounds.width() > bounds.height()) {
+                // In the Galaxy's immersive dashboard, keep a safe margin but reclaim
+                // the navigation bar reserved by the dialog's default window policy.
+                WindowManager.LayoutParams layout = win.getAttributes();
+                layout.setFitInsetsTypes(layout.getFitInsetsTypes() & ~WindowInsets.Type.navigationBars());
+                win.setAttributes(layout);
+                height = bounds.height() - dp(18);
+                WindowInsetsController insets = win.getInsetsController();
+                if (insets != null) {
+                    insets.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    insets.hide(WindowInsets.Type.navigationBars());
+                }
+            }
+            win.setLayout(width, height);
             win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         }

@@ -212,12 +212,10 @@ final class ThemeStore {
         DashPanels panels = new DashPanels(activity);
         android.widget.LinearLayout box = panels.stack();
         box.setPadding(panels.dp(24), panels.dp(4), panels.dp(24), panels.dp(8));
-        android.widget.EditText name = new android.widget.EditText(activity);
+        android.widget.EditText name = new InlineEditText(activity);
         name.setSingleLine(true);
         name.setHint("Nome del nuovo tema");
         name.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(32) });
-        name.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
-                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
         box.addView(name);
         AlertDialog form = new AlertDialog.Builder(activity).setTitle("Salva tema con nome")
                 .setView(box).setNegativeButton("Annulla", (d, w) -> { if (back != null) back.run(); })
@@ -235,7 +233,7 @@ final class ThemeStore {
                 if (problem != null) name.setError(problem);
             } catch (JSONException invalid) { name.setError(invalid.getMessage()); }
         }));
-        form.show();
+        InlineEditText.showDialog(form);
     }
 
     private static void chooseToDelete(Activity activity, DashboardView view) {

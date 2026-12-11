@@ -13,7 +13,6 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -74,16 +73,15 @@ final class ThemeColorEditor {
         preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         preview.update(5250.0, 36.0, "100", "4", 87.0, "14.2", false,
                 22.0, false, false, false, WarningLamps.DEFAULTS, "38,6", false, "17:28", 1);
-        hex = new EditText(activity);
+        hex = new InlineEditText(activity);
         hex.setHint("#RRGGBB");
         hex.setContentDescription("Colore HEX #RRGGBB");
         hex.setSingleLine(true);
         hex.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        hex.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI
-                | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        hex.setImeOptions(EditorInfo.IME_ACTION_DONE);
         hex.setFilters(new InputFilter[] { new InputFilter.LengthFilter(7) });
-        name = new EditText(activity);
+        name = new InlineEditText(activity);
         name.setHint("Nome del nuovo tema");
         name.setContentDescription("Nome del nuovo tema");
         name.setSingleLine(true);
@@ -178,10 +176,8 @@ final class ThemeColorEditor {
         });
         box.setFocusableInTouchMode(true);
         box.requestFocus();
-        dialog.show();
+        InlineEditText.showDialog(dialog);
         if (dialog.getWindow() != null) {
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
             View decor = dialog.getWindow().getDecorView();
             View buttons = (View) dialog.getButton(AlertDialog.BUTTON_POSITIVE).getParent();
             scroll.getViewTreeObserver().addOnGlobalLayoutListener(() -> {

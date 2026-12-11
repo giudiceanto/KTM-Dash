@@ -469,7 +469,7 @@ public final class MainActivity extends Activity {
         } catch (ActivityNotFoundException | SecurityException unavailable) {
             shortcutActive = false;
             appShortcuts.refresh();
-            showMessage("Questa app non ? disponibile.");
+            showMessage("Questa app non è disponibile.");
         }
     }
 
@@ -558,38 +558,48 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void maintenanceSubmenu(LinearLayout group, String title, String hint, Runnable action) {
+        maintenanceSubmenu(group, title, hint, null, action);
+    }
+
+    private void maintenanceSubmenu(LinearLayout group, String title, String hint, View quickControl, Runnable action) {
+        if (group.getChildCount() > 1) panels.divider(group);
+        // Keep the parent dialog and its scroll position under in-app menus.
+        panels.entry(group, title, hint, quickControl, action);
+    }
+
     private void showMaintenance() {
         if (!hasWindowFocus() || maintenanceMenu != null) return;
         boolean stock = isStockBuild();
         LinearLayout left=panels.stack(),right=panels.stack();
         LinearLayout dash=panels.card("CRUSCOTTO"), power=panels.card("ALIMENTAZIONE E DATI");
         LinearLayout androidGroup=panels.card("ANDROID E CONNESSIONI"), version=panels.card("VERSIONE");
-        maintenanceEntry(dash,"Spie","Interruttori e intervalli di lettura OBD",this::showWarningLamps);
-        maintenanceEntry(dash,"Tema cruscotto","Scegli il tema",
+        maintenanceSubmenu(dash,"Spie","Interruttori e intervalli di lettura OBD",this::showWarningLamps);
+        maintenanceSubmenu(dash,"Tema cruscotto","Scegli il tema",
                 ThemeStore.quickDayNight(this),() -> ThemeStore.show(this,dashboard));
-        if(!stock)maintenanceEntry(dash,"Tasto Bixby","Cambio rapido tra le app",this::showBixbySettings);
+        if(!stock)maintenanceSubmenu(dash,"Tasto Bixby","Cambio rapido tra le app",this::showBixbySettings);
         maintenanceEntry(dash,"Ripristina dashboard","Torna alla visualizzazione a tutto schermo",this::restoreImmersive);
         maintenanceEntry(dash,demo?"Esci dalla demo":"Modalità demo","Prova con dati simulati",this::toggleDemo);
         if(!stock){
-            maintenanceEntry(power,"KTM Deep Standby","Risparmio energetico senza alimentazione",this::showStandbySettings);
-            maintenanceEntry(power,"Schermo sotto carica","Evita l’attenuazione mentre è alimentato",this::showScreenWhilePowered);
+            maintenanceSubmenu(power,"KTM Deep Standby","Risparmio energetico senza alimentazione",this::showStandbySettings);
+            maintenanceSubmenu(power,"Schermo sotto carica","Evita l’attenuazione mentre è alimentato",this::showScreenWhilePowered);
         }
-        maintenanceEntry(power,"Backup generale","Statistiche, temi personali e impostazioni Spie",this::showStatsBackup);
-        maintenanceEntry(androidGroup,"Diagnostica OBD","Intervalli reali, risposte e visualizzazione",
+        maintenanceSubmenu(power,"Backup generale","Statistiche, temi personali e impostazioni Spie",this::showStatsBackup);
+        maintenanceSubmenu(androidGroup,"Diagnostica OBD","Intervalli reali, risposte e visualizzazione",
                 () -> ObdDiagnosticsDialog.show(this, obdDiagnostics, demo));
         maintenanceEntry(androidGroup,"Bluetooth","Impostazioni e adattatore OBD",this::openBluetoothSettings);
         maintenanceEntry(androidGroup,"Wi-Fi","Reti e connessione",() -> startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)));
         maintenanceEntry(androidGroup,"Impostazioni Android","Apri le impostazioni del telefono",() -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
         maintenanceEntry(androidGroup,"Mostra barre Android","Visualizza le barre di sistema",() -> {maintenance=true; applyImmersiveMode();});
         if(!stock)maintenanceEntry(androidGroup,"Apri launcher originale","Torna alla schermata Home di Android",this::openOriginalHome);
-        if(!stock)maintenanceEntry(version,"Cerca aggiornamenti","Controlla le release su GitHub",() -> {
+        if(!stock)maintenanceSubmenu(version,"Cerca aggiornamenti","Controlla le release su GitHub",() -> {
             if(dashUpdates==null) dashUpdates=new DashUpdates(this);
             dashUpdates.check();
         });
-        maintenanceEntry(version,"Info","Versione di DashOS e informazioni sulla build",this::showInfo);
+        maintenanceSubmenu(version,"Info","Versione di DashOS e informazioni sulla build",this::showInfo);
         panels.addCard(left,dash);panels.addCard(left,power);
         panels.addCard(right,androidGroup);panels.addCard(right,version);
-        maintenanceMenu=panels.open("Manutenzione","Impostazioni del cruscotto e del telefono",panels.columns(left,right),null,null);
+        maintenanceMenu=panels.open("Manutenzione","Impostazioni del cruscotto e del telefono",panels.columns(left,right),null,null,!stock && !maintenance);
         maintenanceMenu.setOnDismissListener(dialog -> maintenanceMenu=null);
     }
 
@@ -620,7 +630,7 @@ public final class MainActivity extends Activity {
         boolean refreshing;
         IntervalControl(Metric m,String label) {
             metric=m;
-            field=new EditText(MainActivity.this);
+            field=new InlineEditText(MainActivity.this);
             field.setSingleLine(true);field.setTextSize(15);field.setGravity(Gravity.CENTER);
             field.setTextColor(DashPanels.WHITE);
             field.setPadding(dp(3),0,dp(3),0);
@@ -641,7 +651,7 @@ public final class MainActivity extends Activity {
                 }
                 return false;
             });
-            field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
             refresh();
         }
         private void commit() {
@@ -765,14 +775,14 @@ public final class MainActivity extends Activity {
             }
         }
         String message = enabled
-                ? "Il servizio Bixby ? abilitato. Apri OsmAnd o Google Maps e premi Bixby per passare tra le app aperte."
-                : "Il servizio Bixby ? disabilitato. Nelle impostazioni di accessibilit?, abilita ?DashOS ? Tasto Bixby?.";
+                ? "Il servizio Bixby è abilitato. Apri OsmAnd o Google Maps e premi Bixby per passare tra le app aperte."
+                : "Il servizio Bixby è disabilitato. Nelle impostazioni di accessibilità, abilita «DashOS · Tasto Bixby».";
         new AlertDialog.Builder(this).setTitle("Tasto Bixby").setMessage(message)
-                .setPositiveButton("Accessibilit?", (d, w) -> {
+                .setPositiveButton("Accessibilità", (d, w) -> {
                     try {
                         startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                     } catch (ActivityNotFoundException unavailable) {
-                        showMessage("Impostazioni di accessibilit? non disponibili.");
+                        showMessage("Impostazioni di accessibilità non disponibili.");
                     }
                 })
                 .setNegativeButton("Chiudi", null).show();
@@ -804,7 +814,7 @@ public final class MainActivity extends Activity {
         try {
             startActivityForResult(intent, save ? EXPORT_STATS : IMPORT_STATS);
         } catch (ActivityNotFoundException error) {
-            backupResult("Il selettore di file non ? disponibile.");
+            backupResult("Il selettore di file non è disponibile.");
         }
     }
 
@@ -1008,15 +1018,15 @@ public final class MainActivity extends Activity {
         if (lampDialog == null) return;
         boolean fresh = lampFrame != null && current != null
                 && SystemClock.elapsedRealtime() - lampAt <= 3000;
-        lampByteButton.setText("Byte " + (lampByte + 1) + " / 8 ? cambia");
+        lampByteButton.setText("Byte " + (lampByte + 1) + " / 8 · cambia");
         String state = fresh ? "Messaggi ricevuti: " + lampCount
                 : "Nessun dato CAN recente. Attendi con l'OBD collegato.";
         if (!obdTrace.active()) state += "\nRegistro interrotto.";
-        lampStatus.setText("Solo da fermo. Nessuna spia ? ancora associata a un comando.\n" + state);
+        lampStatus.setText("Solo da fermo. Nessuna spia è ancora associata a un comando.\n" + state);
         lampRaw.setText(fresh ? lampFrame.raw() : "CAN 129: -");
         for (int i = 0; i < lampCells.length; i++) {
             boolean on = fresh && lampFrame.on(lampByte, i);
-            String label = lampByte == 0 && i == 3 ? "Spia 4 ? Frizione" : "Spia " + (lampByte * 8 + i + 1);
+            String label = lampByte == 0 && i == 3 ? "Spia 4 · Frizione" : "Spia " + (lampByte * 8 + i + 1);
             lampCells[i].setText(label + "\n" + (!fresh ? "-" : on ? "ON" : "OFF"));
             lampCells[i].setTextColor(on ? ORANGE : GRAY);
         }
@@ -1128,12 +1138,12 @@ public final class MainActivity extends Activity {
                         case 5: configureStandby(); break;
                         case 6: toggleStandbyAppStop(); break;
                         case 7:
-                            editShutdownValue("Spegni dopo (0 = disattivato)", "Minuti senza alimentazione USB. La nuova durata vale dal prossimo scollegamento.",
+                            editStandbyNumber("Spegni dopo (0 = disattivato)", "Minuti senza alimentazione USB. La nuova durata vale dal prossimo scollegamento.",
                                     shutdown.timerMinutes(), ShutdownSettings.MIN_MINUTES, ShutdownSettings.MAX_MINUTES,
                                     shutdown::setTimerMinutes);
                             break;
                         case 8:
-                            editShutdownValue("Soglia batteria in standby", "Percentuale. Sotto questa soglia il Galaxy si spegne se ? in Deep Standby, con schermo spento e senza alimentazione.",
+                            editStandbyNumber("Soglia batteria in standby", "Percentuale. Sotto questa soglia il Galaxy si spegne se è in Deep Standby, con schermo spento e senza alimentazione.",
                                     shutdown.lowBatteryPercent(), ShutdownSettings.MIN_PERCENT, ShutdownSettings.MAX_PERCENT,
                                     shutdown::setLowBatteryPercent);
                             break;
@@ -1143,29 +1153,31 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
-    private void editShutdownValue(String title, String help, int value, int min, int max,
+    private void editStandbyNumber(String title, String help, int value, int min, int max,
                                    java.util.function.IntConsumer onSave) {
-        EditText input = new EditText(this);
+        EditText input = new InlineEditText(this);
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
         input.setText(Integer.toString(value));
         input.selectAll();
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setMessage(help + "\nValore da " + min + " a " + max + ".")
-                .setView(input)
+        AlertDialog.Builder form = new AlertDialog.Builder(this).setTitle(title);
+        if (help != null) form.setMessage(help + "\nValore da " + min + " a " + max + ".");
+        AlertDialog dialog = form
                 .setNegativeButton("Annulla", null)
                 .setPositiveButton("Salva", null)
                 .create();
+        dialog.setView(input, dp(22), dp(2), dp(22), dp(4));
+        dialog.setOnDismissListener(dismissed -> {
+            if (!isFinishing() && !isDestroyed()) showStandbySettings();
+        });
         dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
             try {
                 onSave.accept(Integer.parseInt(input.getText().toString().trim()));
                 dialog.dismiss();
-                showStandbySettings();
             } catch (IllegalArgumentException invalid) {
                 input.setError("Inserisci un valore da " + min + " a " + max + ".");
             }
         }));
-        dialog.show();
+        InlineEditText.showDialog(dialog);
     }
 
     private void toggleStandbyAppStop() {
@@ -1176,7 +1188,7 @@ public final class MainActivity extends Activity {
         } else {
             new AlertDialog.Builder(this).setTitle("Arresta le app in standby")
                     .setMessage("Lo standby chiude le app installate dall'utente, inclusa la navigazione. "
-                            + "Android annulla le attivit? pianificate delle app arrestate. "
+                            + "Android annulla le attività pianificate delle app arrestate. "
                             + "Dopo il risveglio, riapri le app che ti servono.")
                     .setNegativeButton("Annulla", null)
                     .setPositiveButton("Attiva", (dialog, button) -> standby.setStopAppsEnabled(true))
@@ -1185,24 +1197,8 @@ public final class MainActivity extends Activity {
     }
 
     private void editStandbyDelay() {
-        EditText input = new EditText(this);
-        input.setInputType(InputType.TYPE_CLASS_NUMBER);
-        input.setText(Integer.toString(standby.delay()));
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Ritardo in secondi (10-3600)")
-                .setView(input)
-                .setNegativeButton("Annulla", null)
-                .setPositiveButton("Salva", null)
-                .create();
-        dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
-            try {
-                standby.setDelay(Integer.parseInt(input.getText().toString()));
-                dialog.dismiss();
-            } catch (IllegalArgumentException invalid) {
-                input.setError("Inserisci un valore da 10 a 3600.");
-            }
-        }));
-        dialog.show();
+        editStandbyNumber("Ritardo in secondi (10-3600)", null, standby.delay(), 10, 3600,
+                standby::setDelay);
     }
 
     private void showStandbyDiagnostics(String setup) {
@@ -1213,7 +1209,7 @@ public final class MainActivity extends Activity {
         if (!standby.lastIssue().isEmpty()) message += "\n" + standby.lastIssue();
         if (!standby.lastAppStop().isEmpty()) message += "\n" + standby.lastAppStop();
         if (!WiredRadios.canChangeAirplane(this)) {
-            message += "\nModalit? aereo automatica indisponibile su questa ROM.";
+            message += "\nModalità aereo automatica indisponibile su questa ROM.";
         }
         showMessage(message);
     }
@@ -1225,7 +1221,7 @@ public final class MainActivity extends Activity {
     private void configureStandby() {
         String setup = standby.unavailable();
         if (setup == null) {
-            showMessage("KTM Deep Standby ? pronto.");
+            showMessage("KTM Deep Standby è pronto.");
         } else if (setup.equals("Autorizza lo spegnimento del display.")) {
             startActivityForResult(new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                     .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, standby.adminComponent())
@@ -1345,7 +1341,7 @@ public final class MainActivity extends Activity {
         }
         devices.sort(Comparator.comparing(MainActivity::deviceName, String.CASE_INSENSITIVE_ORDER));
         String[] choices = devices.stream()
-                .map(device -> deviceName(device) + " ? " + device.getAddress())
+                .map(device -> deviceName(device) + " · " + device.getAddress())
                 .toArray(String[]::new);
         new AlertDialog.Builder(this)
                 .setTitle("Adattatore OBD associato")
