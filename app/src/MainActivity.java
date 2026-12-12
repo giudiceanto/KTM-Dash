@@ -161,6 +161,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        ThemeStore.restoreExport(this, state);
         warningLamps = getPreferences(MODE_PRIVATE).getInt("warning_lamps", WarningLamps.DEFAULTS);
         pollIntervals = readPollIntervals();
         standby = new DeepStandby(this);
@@ -262,6 +263,7 @@ public final class MainActivity extends Activity {
         cancelRetroTrip();
         if (lampDialog != null) lampDialog.dismiss();
         started = false;
+        refreshScreenHold();
         ui.removeCallbacks(refresh);
         if (!keepObdInBackground()) {
             ui.removeCallbacks(retry);
@@ -291,8 +293,7 @@ public final class MainActivity extends Activity {
         inStandby = standby.sleeping();
         grace = dedicatedHome && standby.inGracePeriod();
         if (!powered && wasPowered) finishRide(dedicatedHome);
-        if ((powered || grace) && !inStandby) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        refreshScreenHold();
         if (Build.VERSION.SDK_INT >= 27) setTurnScreenOn(dedicatedHome && powered);
         if (inStandby) {
             cancelRetroTrip();
@@ -592,16 +593,36 @@ public final class MainActivity extends Activity {
         maintenanceEntry(androidGroup,"Impostazioni Android","Apri le impostazioni del telefono",() -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
         maintenanceEntry(androidGroup,"Mostra barre Android","Visualizza le barre di sistema",() -> {maintenance=true; applyImmersiveMode();});
         if(!stock)maintenanceEntry(androidGroup,"Apri launcher originale","Torna alla schermata Home di Android",this::openOriginalHome);
-        if(DashUpdates.supportsPackage(getPackageName()))maintenanceSubmenu(version,"Cerca aggiornamenti",
-                stock ? "Controlla le release Global su GitHub" : "Controlla le release su GitHub",() -> {
-            if(dashUpdates==null) dashUpdates=new DashUpdates(this);
-            dashUpdates.check();
-        });
+        LinearLayout updateNotice = panels.stack();
+        updateNotice.setVisibility(View.GONE);
+        boolean hasUpdates = DashUpdates.supportsPackage(getPackageName());
+        if (hasUpdates) {
+            if (dashUpdates == null) dashUpdates = new DashUpdates(this);
+            version.addView(updateNotice, 1);
+            maintenanceSubmenu(version, "Cerca aggiornamenti",
+                    stock ? "Controlla le release Global su GitHub" : "Controlla le release su GitHub", dashUpdates::check);
+        }
         maintenanceSubmenu(version,"Info","Versione di DashOS e informazioni sulla build",this::showInfo);
         panels.addCard(left,dash);panels.addCard(left,power);
         panels.addCard(right,androidGroup);panels.addCard(right,version);
         maintenanceMenu=panels.open("Manutenzione","Impostazioni del cruscotto e del telefono",panels.columns(left,right),null,null,!stock && !maintenance);
         maintenanceMenu.setOnDismissListener(dialog -> maintenanceMenu=null);
+        if (hasUpdates) {
+            AlertDialog parent = maintenanceMenu;
+            dashUpdates.lookupNotice(available -> {
+                if (maintenanceMenu != parent || !parent.isShowing() || available == null) return;
+                updateNotice.addView(panels.text("Nuova versione disponibile: " + dashUpdates.noticeVersion(available),
+                        13, DashPanels.ORANGE, true));
+                LinearLayout controls = panels.row();
+                controls.addView(panels.button("Apri aggiornamenti", false, () -> dashUpdates.openNotice(available)));
+                controls.addView(panels.button("Ignora questa versione", false, () -> {
+                    dashUpdates.ignoreNotice(available);
+                    updateNotice.setVisibility(View.GONE);
+                }));
+                updateNotice.addView(controls);
+                updateNotice.setVisibility(View.VISIBLE);
+            });
+        }
     }
 
     private void showScreenWhilePowered() {
@@ -828,6 +849,11 @@ public final class MainActivity extends Activity {
             total = total.plus(inProgress);
         }
         return new StatsBackup(rideTrips[0].kilometres(), rideTrips[1].kilometres(), selectedTrip, last, total);
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        ThemeStore.saveExport(this, state);
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -1554,7 +1580,17 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void refreshScreenHold() {
+        boolean live = started && !inStandby && (demo || obdConnected);
+        if (!isStockBuild()) standby.setForegroundDisplayHold(live);
+        boolean keep = !inStandby && (powered || grace || live);
+        boolean flag = (getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0;
+        if (keep && !flag) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else if (!keep && flag) getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
     private void render() {
+        refreshScreenHold();
         if (!message.contentEquals(status.getText())) status.setText(message);
         status.setTextColor(demo ? actionDemoStatus : actionStatus);
         String connectionAction = current != null ? "Disconnetti OBD" : "Connetti OBD";

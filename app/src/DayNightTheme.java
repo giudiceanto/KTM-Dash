@@ -105,23 +105,27 @@ final class DayNightTheme implements SensorEventListener {
     static JSONObject encodePalette(int[] palette) throws JSONException {
         JSONObject o = new JSONObject();
         for (int i = 0; i < ThemeProfile.PALETTE_KEYS.length; i++)
-            o.put(ThemeProfile.PALETTE_KEYS[i], ThemeProfile.hex(palette[i]));
+            if (i != ThemeProfile.RPM_TIP_COLOR || palette[i] != 0)
+                o.put(ThemeProfile.PALETTE_KEYS[i], ThemeProfile.hex(palette[i]));
         return o;
     }
 
-    private static int[] decodePalette(JSONObject o) throws JSONException {
+    static int[] decodePalette(JSONObject o) throws JSONException {
         int[] p = new int[ThemeProfile.PALETTE_KEYS.length];
-        boolean legacy = o.length() == p.length - 1 && !o.has("readouts");
-        if (o.length() != p.length && !legacy) throw new JSONException("Palette incompleta.");
+        int count = 0;
         for (int i = 0; i < p.length; i++) {
-            if (legacy && i == p.length - 1) {
+            String key = ThemeProfile.PALETTE_KEYS[i];
+            if (i == ThemeProfile.RPM_TIP_COLOR && !o.has(key)) continue;
+            if (i == 7 && !o.has(key)) {
                 p[i] = ThemeProfile.defaultReadoutColor(p[0]);
-                break;
+                continue;
             }
-            String text = o.getString(ThemeProfile.PALETTE_KEYS[i]);
+            count++;
+            String text = o.getString(key);
             if (!text.matches("#[0-9a-fA-F]{6}")) throw new JSONException("Colore non valido.");
             p[i] = Color.parseColor(text);
         }
+        if (o.length() != count) throw new JSONException("Chiave palette non valida.");
         return p;
     }
 
@@ -179,10 +183,8 @@ final class DayNightTheme implements SensorEventListener {
             boolean night = isNight();
             if (appliedNight == null || night != appliedNight) {
                 appliedNight = night;
-                JSONObject custom = (night ? settings.nightPalettes : settings.dayPalettes).optJSONObject(id);
-                ThemeProfile next = !night && custom == null && !base.builtIn() ? base
-                        : base.preview(palette(settings, id, base, night));
-                view.transitionTheme(next, running && view.isShown());
+                ThemeProfile next = base.preview(palette(settings, id, base, night));
+                view.transitionTheme(next, night, running && view.isShown());
             }
         }
         if (running && settings.mode >= SCHEDULE)
@@ -214,12 +216,18 @@ final class DayNightTheme implements SensorEventListener {
             p[0] = 0xff0a0c10; p[1] = 0xff141820; p[2] = 0xff0e1117; p[5] = 0xff252b35;
             p[3] = 0xffdc935f; p[4] = 0xffe6ab83; p[6] = 0xffcfbba6;
         }
+        if (night) p[ThemeProfile.RPM_TIP_COLOR] = 0xffffffff;
+        else if (p[ThemeProfile.RPM_TIP_COLOR] == 0) p[ThemeProfile.RPM_TIP_COLOR] = 0xff000000;
         return p;
     }
 
-    private static int[] palette(Settings s, String id, ThemeProfile base, boolean night) {
+    static int[] palette(Settings s, String id, ThemeProfile base, boolean night) {
         JSONObject raw = base.builtIn() ? null : (night ? s.nightPalettes : s.dayPalettes).optJSONObject(id);
-        if (raw != null) try { return decodePalette(raw); } catch (JSONException ignored) {}
+        if (raw != null) try {
+            int[] p = decodePalette(raw);
+            if (p[ThemeProfile.RPM_TIP_COLOR] == 0) p[ThemeProfile.RPM_TIP_COLOR] = night ? 0xffffffff : 0xff000000;
+            return p;
+        } catch (JSONException ignored) {}
         return defaultPalette(base, night);
     }
 
@@ -229,6 +237,8 @@ final class DayNightTheme implements SensorEventListener {
         s.nightPalettes.remove(id);
         try { transaction.putString(KEY, s.encode().toString()); } catch (JSONException ignored) {}
     }
+
+    boolean currentNight() { return isNight(); }
 
     int[] currentPalette(boolean night) { return palette(settings, id, base, night); }
 

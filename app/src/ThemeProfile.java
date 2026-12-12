@@ -16,14 +16,19 @@ final class ThemeProfile {
     static final ThemeProfile RETRO7 = new ThemeProfile("Retro 7", true, false);
     static final ThemeProfile CLASSIC = new ThemeProfile("Classico", false, true);
     static final int SPEED_WHITE = 0xfff2f6f8;
-    static final String[] PALETTE_KEYS = {"background", "panelTop", "panelBottom", "accent", "gear", "track", "speed", "readouts"};
+    static final String[] PALETTE_KEYS = {"background", "panelTop", "panelBottom", "accent", "gear", "track", "speed", "readouts", "rpmTip"};
+    static final int RPM_TIP_COLOR = 8;
     final String name;
-    final int background, panelTop, panelBottom, accent, gear, track, speedColor, readoutColor;
+    private final int[] typeSizes;
+    int[] typeSizes() { return typeSizes.clone(); }
+    float font(DashType section, float size) { return size * typeSizes[section.ordinal()] / 100f; }
+    final int background, panelTop, panelBottom, accent, gear, track, speedColor, readoutColor, rpmTipColor;
     final boolean hook, retro, classic;
     final int speedX, rpmX, gearX, speedSize, gearSize, segments, lean;
 
     private ThemeProfile(String name, boolean retro, boolean classic) {
         this.name = name;
+        typeSizes = DashType.defaults();
         this.retro = retro; this.classic = classic;
         background = classic ? 0xff13171b : 0xff111417;
         panelTop = classic ? 0xff1b2025 : 0xff292f35;
@@ -33,12 +38,18 @@ final class ThemeProfile {
         track = classic ? 0xff343e47 : 0xff39434c;
         speedColor = SPEED_WHITE;
         readoutColor = SPEED_WHITE;
+        rpmTipColor = 0;
         hook = !classic && !retro; speedX = 455; rpmX = 204; gearX = 779;
         speedSize = 141; gearSize = 94; segments = TachoScale.DEFAULT_SEGMENTS; lean = 12;
     }
 
     private ThemeProfile(JSONObject json) throws JSONException {
-        keys(json, "schema", "name", "tachometer", "colors", "layout", "style");
+        keys(json, "schema", "name", "tachometer", "colors", "layout", "style", "typeSizes");
+        JSONObject type = json.has("typeSizes") ? json.getJSONObject("typeSizes") : new JSONObject();
+        DashType[] sections = DashType.values();
+        keys(type, Arrays.stream(sections).map(section -> section.key).toArray(String[]::new));
+        typeSizes = DashType.defaults();
+        for (DashType section : sections) typeSizes[section.ordinal()] = number(type, section.key, DashType.DEFAULT, DashType.MIN, DashType.MAX);
         if (number(json, "schema", 0, 0, 100) != 1) throw new JSONException("Versione del tema non supportata.");
         name = exactString(json, "name").trim();
         if (name.length() < 1 || name.length() > 32 || name.matches("(?s).*[\\p{Cc}\\p{Cf}].*"))
@@ -62,6 +73,7 @@ final class ThemeProfile {
         track = color(c, "track", base.track);
         speedColor = color(c, "speed", SPEED_WHITE);
         readoutColor = color(c, "readouts", classic ? defaultReadoutColor(background) : SPEED_WHITE);
+        rpmTipColor = color(c, "rpmTip", 0);
         JSONObject l = json.has("layout") ? json.getJSONObject("layout") : new JSONObject();
         keys(l, "speedX", "rpmX", "gearX", "speedSize", "gearSize", "segments", "lean");
         speedX = number(l, "speedX", RELIEF.speedX, 433, 477);
@@ -78,7 +90,7 @@ final class ThemeProfile {
     }
 
     int[] palette() {
-        return new int[]{background, panelTop, panelBottom, accent, gear, track, speedColor, readoutColor};
+        return new int[]{background, panelTop, panelBottom, accent, gear, track, speedColor, readoutColor, rpmTipColor};
     }
 
     static final int LIGHT_INK = 0xff161c22;
@@ -86,7 +98,7 @@ final class ThemeProfile {
 
     static int[] classicDayPalette() {
         return new int[]{0xffedf0f3, 0xffdce2e8, 0xffe6ebf0, 0xffa53a00,
-                LIGHT_INK, 0xffa9b5c1, LIGHT_INK, LIGHT_INK};
+                LIGHT_INK, 0xffa9b5c1, LIGHT_INK, LIGHT_INK, 0xff000000};
     }
 
     boolean builtIn() { return this == CLASSIC || this == RELIEF || this == RETRO7; }
@@ -94,9 +106,9 @@ final class ThemeProfile {
     int[] defaultDayPalette() {
         if (this == CLASSIC) return classicDayPalette();
         if (this == RELIEF) return new int[]{0xffedf0f3, 0xfff9fafb, 0xffd5dde5, 0xffa53a00,
-                LIGHT_INK, 0xffa9b5c1, LIGHT_INK, LIGHT_INK};
+                LIGHT_INK, 0xffa9b5c1, LIGHT_INK, LIGHT_INK, 0xff000000};
         if (this == RETRO7) return new int[]{0xffe6ebf0, 0xfffafbfc, 0xffdce3e9, 0xffa53a00,
-                LIGHT_INK, 0xff99a8b6, LIGHT_INK, LIGHT_INK};
+                LIGHT_INK, 0xff99a8b6, LIGHT_INK, LIGHT_INK, 0xff000000};
         return palette();
     }
 
@@ -122,31 +134,43 @@ final class ThemeProfile {
 
     JSONObject asJson(String newName, int[] p) throws JSONException {
         JSONObject c = new JSONObject(), l = new JSONObject();
-        for (int i = 0; i < PALETTE_KEYS.length; i++) c.put(PALETTE_KEYS[i], hex(p[i]));
+        for (int i = 0; i < PALETTE_KEYS.length; i++)
+            if (i != RPM_TIP_COLOR || p[i] != 0) c.put(PALETTE_KEYS[i], hex(p[i]));
         l.put("speedX", speedX).put("rpmX", rpmX).put("gearX", gearX)
                 .put("speedSize", speedSize).put("gearSize", gearSize)
                 .put("segments", segments).put("lean", lean);
-        return new JSONObject().put("schema", 1).put("name", newName)
+        JSONObject result = new JSONObject().put("schema", 1).put("name", newName)
                 .put("style", retro ? "retro7" : (classic ? "classic" : "relief"))
                 .put("tachometer", hook ? "hook" : "straight").put("colors", c).put("layout", l);
+        JSONObject sizes = new JSONObject();
+        for (DashType section : DashType.values()) {
+            int value = typeSizes[section.ordinal()];
+            if (value != DashType.DEFAULT) sizes.put(section.key, value);
+        }
+        if (sizes.length() != 0) result.put("typeSizes", sizes);
+        return result;
     }
 
     boolean sameLayout(ThemeProfile other) {
         return other != null && hook == other.hook && retro == other.retro && classic == other.classic
                 && speedX == other.speedX && rpmX == other.rpmX && gearX == other.gearX
                 && speedSize == other.speedSize && gearSize == other.gearSize
-                && segments == other.segments && lean == other.lean;
+                && segments == other.segments && lean == other.lean
+                && Arrays.equals(typeSizes, other.typeSizes);
     }
 
-    ThemeProfile preview(int[] palette) { return new ThemeProfile(this, palette); }
+    ThemeProfile preview(int[] palette) { return new ThemeProfile(this, palette, typeSizes); }
+    ThemeProfile withTypeSizes(int[] sizes) { return new ThemeProfile(this, palette(), sizes); }
 
-    private ThemeProfile(ThemeProfile base, int[] p) {
+    private ThemeProfile(ThemeProfile base, int[] p, int[] sizes) {
+        typeSizes = sizes.clone();
         name = base.name;
         retro = base.retro; classic = base.classic; hook = base.hook;
         speedX = base.speedX; rpmX = base.rpmX; gearX = base.gearX;
         speedSize = base.speedSize; gearSize = base.gearSize; segments = base.segments; lean = base.lean;
         background = p[0]; panelTop = p[1]; panelBottom = p[2]; accent = p[3];
         gear = p[4]; track = p[5]; speedColor = p[6]; readoutColor = p[7];
+        rpmTipColor = p[RPM_TIP_COLOR];
     }
 
     static String hex(int color) {

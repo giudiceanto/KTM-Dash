@@ -5,8 +5,11 @@ final class PaletteFade {
     private PaletteFade() {}
 
     static void mix(int[] from, int[] to, boolean classic, float ratio, int[] out) {
+        if (ratio <= 0 || ratio >= 1) {
+            System.arraycopy(ratio <= 0 ? from : to, 0, out, 0, out.length);
+            return;
+        }
         for (int i = 0; i < out.length; i++) out[i] = rgb(from[i], to[i], ratio);
-        if (ratio <= 0 || ratio >= 1) return;
         // Never allow normally legible values to blend into an intermediate surface.
         int speedPanel = classic ? 2 : 0;
         int gearPanel = 1;

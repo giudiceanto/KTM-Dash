@@ -13,6 +13,8 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import android.os.Bundle;
 import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
@@ -22,7 +24,21 @@ import java.util.List;
 final class ThemeStore {
     private static final String PREFS = "dash_themes", IMPORTS = "imports", SELECTED = "selected";
     private static final String CLASSIC = "classic", RELIEF = "relief", RETRO = "retro7";
-    private static final int REQUEST_IMPORT_THEME = 6830, MAX_THEMES = 11;
+    private static final int REQUEST_IMPORT_THEME = 6830, REQUEST_EXPORT_THEME = 6831, MAX_THEMES = 11;
+    private static final String PENDING_EXPORT = "dash_pending_theme_export";
+    private static final String NIGHT_COLORS = "nightColors";
+    private static final java.util.Map<Activity, String> exports = new java.util.IdentityHashMap<>();
+
+    static void saveExport(Activity activity, Bundle state) {
+        String pending = exports.get(activity);
+        if (pending != null) state.putString(PENDING_EXPORT, pending);
+    }
+
+    static void restoreExport(Activity activity, Bundle state) {
+        if (state == null) return;
+        String pending = state.getString(PENDING_EXPORT);
+        if (pending != null) exports.put(activity, pending);
+    }
 
     private static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -71,6 +87,7 @@ final class ThemeStore {
         if (control != null) control.stop();
     }
     static void detach(Activity activity) {
+        exports.remove(activity);
         DayNightTheme control = controllers.remove(activity);
         if (control != null) control.stop();
     }
@@ -190,15 +207,44 @@ final class ThemeStore {
 
     private static void manage(Activity activity, DashboardView view) {
         new AlertDialog.Builder(activity).setTitle("Gestisci temi")
-                .setItems(new String[] {"Impostazioni giorno/notte", "Importa tema", "Salva tema con nome", "Elimina tema salvato"}, (d, choice) -> {
+                .setItems(new String[] {"Impostazioni giorno/notte", "Importa tema", "Esporta tema", "Salva tema con nome", "Dimensione caratteri", "Elimina tema salvato"}, (d, choice) -> {
                     if (choice == 0) controller(activity).show((day, night, done) ->
                             saveNamedCopy(activity, view, active(activity), day, night, done, null),
                             () -> manage(activity, view));
                     else if (choice == 1) open(activity);
-                    else if (choice == 2) saveCurrentPalette(activity, view);
+                    else if (choice == 2) chooseToExport(activity, view);
+                    else if (choice == 3) saveCurrentPalette(activity, view);
+                    else if (choice == 4) editTypeSizes(activity, view);
                     else chooseToDelete(activity, view);
                 })
                 .setNegativeButton("Indietro", (d, w) -> show(activity, view)).show();
+    }
+
+    private static void editTypeSizes(Activity activity, DashboardView view) {
+        ThemeProfile base = active(activity);
+        DayNightTheme control = controller(activity);
+        Runnable back = () -> manage(activity, view);
+        int[] day = control.currentPalette(false), night = control.currentPalette(true);
+        ThemeSizeEditor.show(activity, base, day, night, control.currentNight(), (sizes, done) -> {
+            ThemeProfile changed = base.withTypeSizes(sizes);
+            if (base.builtIn()) {
+                saveNamedCopy(activity, view, changed, day, night, () -> { done.run(); back.run(); }, null);
+                return;
+            }
+            try {
+                List<Entry> saved = read(activity);
+                for (int i = 0; i < saved.size(); i++) {
+                    Entry old = saved.get(i);
+                    if (!old.profile.name.equals(base.name)) continue;
+                    saved.set(i, new Entry(changed.asJson(base.name, base.palette())));
+                    persist(activity, view, saved, old.id());
+                    done.run();
+                    back.run();
+                    return;
+                }
+            } catch (JSONException ignored) { }
+            notify(activity, "Impossibile salvare le dimensioni.");
+        }, back);
     }
 
     private static void saveCurrentPalette(Activity activity, DashboardView view) {
@@ -266,6 +312,68 @@ final class ThemeStore {
                 .setNegativeButton("Indietro", (d, w) -> manage(activity, view)).show();
     }
 
+    private static void chooseToExport(Activity activity, DashboardView view) {
+        List<Entry> saved = read(activity);
+        if (saved.isEmpty()) {
+            new AlertDialog.Builder(activity).setTitle("Esporta tema")
+                    .setMessage("Non ci sono temi personali. Usa «Salva tema con nome» per crearne uno.")
+                    .setPositiveButton("OK", (d, w) -> manage(activity, view)).show();
+            return;
+        }
+        String[] names = saved.stream().map(entry -> entry.profile.name).toArray(String[]::new);
+        new AlertDialog.Builder(activity).setTitle("Esporta tema")
+                .setItems(names, (d, index) -> requestExport(activity, view, saved.get(index)))
+                .setNegativeButton("Indietro", (d, w) -> manage(activity, view))
+                .setOnCancelListener(d -> manage(activity, view)).show();
+    }
+
+    private static void requestExport(Activity activity, DashboardView view, Entry entry) {
+        try {
+            DayNightTheme.Settings settings = DayNightTheme.read(prefs(activity));
+            int[] day = DayNightTheme.palette(settings, entry.id(), entry.profile, false);
+            int[] night = DayNightTheme.palette(settings, entry.id(), entry.profile, true);
+            JSONObject json = entry.profile.asJson(entry.profile.name, day);
+            json.put(NIGHT_COLORS, DayNightTheme.encodePalette(night));
+            exports.put(activity, json.toString(2));
+            Intent picker = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("application/json");
+            String name = entry.profile.name.replaceAll("[^\\p{L}\\p{N} _.-]", "_");
+            picker.putExtra(Intent.EXTRA_TITLE, "DashOS - " + name + ".json");
+            activity.startActivityForResult(picker, REQUEST_EXPORT_THEME);
+        } catch (JSONException | android.content.ActivityNotFoundException e) {
+            exports.remove(activity);
+            notify(activity, "Impossibile preparare il file del tema.");
+            manage(activity, view);
+        }
+    }
+
+    private static void finishExport(Activity activity, DashboardView view, int result, Intent data) {
+        String pending = exports.remove(activity);
+        if (result != Activity.RESULT_OK) { manage(activity, view); return; }
+        Uri uri = data == null ? null : data.getData();
+        if (pending == null || uri == null || !"content".equals(uri.getScheme())) {
+            notify(activity, "Impossibile salvare il file del tema.");
+            manage(activity, view);
+            return;
+        }
+        new Thread(() -> {
+            boolean written = false;
+            try {
+                try (OutputStream out = activity.getContentResolver().openOutputStream(uri, "wt")) {
+                    if (out == null) throw new IOException("missing");
+                    out.write(pending.getBytes(StandardCharsets.UTF_8));
+                }
+                written = true;
+            } catch (IOException | SecurityException ignored) {}
+            final boolean ok = written;
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                notify(activity, ok ? "Tema esportato" : "Impossibile salvare il file del tema.");
+                manage(activity, view);
+            });
+        }, "DashThemeExport").start();
+    }
+
     private static void open(Activity activity) {
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         picker.addCategory(Intent.CATEGORY_OPENABLE);
@@ -278,6 +386,7 @@ final class ThemeStore {
     }
 
     static boolean onActivityResult(Activity activity, DashboardView view, int request, int result, Intent data) {
+        if (request == REQUEST_EXPORT_THEME) { finishExport(activity, view, result, data); return true; }
         if (request != REQUEST_IMPORT_THEME) return false;
         if (result != Activity.RESULT_OK || data == null || data.getData() == null) {
             show(activity, view);
@@ -290,9 +399,15 @@ final class ThemeStore {
         }
         new Thread(() -> {
             try {
-                Entry entry = new Entry(ThemeProfile.decode(readBounded(activity, uri)));
+                JSONObject json = ThemeProfile.decode(readBounded(activity, uri));
+                JSONObject night = json.has(NIGHT_COLORS)
+                        ? DayNightTheme.encodePalette(DayNightTheme.decodePalette(json.getJSONObject(NIGHT_COLORS))) : null;
+                json.remove(NIGHT_COLORS);
+                Entry entry = new Entry(json);
+                JSONObject[] palettes = night == null ? null
+                        : new JSONObject[] {DayNightTheme.encodePalette(entry.profile.palette()), night};
                 activity.runOnUiThread(() -> {
-                    if (!activity.isFinishing() && !activity.isDestroyed()) store(activity, view, entry);
+                    if (!activity.isFinishing() && !activity.isDestroyed()) store(activity, view, entry, palettes);
                 });
             } catch (IOException | JSONException | SecurityException e) {
                 activity.runOnUiThread(() -> {
@@ -339,8 +454,8 @@ final class ThemeStore {
                 || name.equalsIgnoreCase(ThemeProfile.RETRO7.name);
     }
 
-    private static void store(Activity activity, DashboardView view, Entry entry) {
-        String error = saveEntry(activity, view, entry, "Tema importato", () -> show(activity, view));
+    private static void store(Activity activity, DashboardView view, Entry entry, JSONObject[] palettes) {
+        String error = saveEntry(activity, view, entry, "Tema importato", () -> show(activity, view), palettes);
         if (error != null) { notify(activity, error); show(activity, view); }
     }
 

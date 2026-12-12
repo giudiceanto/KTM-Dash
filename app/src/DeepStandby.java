@@ -138,7 +138,16 @@ final class DeepStandby {
         PowerMonitor.publishState(context);
     }
 
+    private static boolean foregroundDisplayHold;
+
+    void setForegroundDisplayHold(boolean hold) {
+        if (foregroundDisplayHold == hold) return;
+        foregroundDisplayHold = hold;
+        if (hold) cancelDeadline(); else arm();
+    }
+
     void arm() {
+        if (foregroundDisplayHold) return;
         if (!enabled() || paused() || hasSnapshot() || prefs.getBoolean("manual_hold", false)
                 || PowerMonitor.plugState(context) != 0 || unavailable() != null) return;
         long deadline = prefs.getInt("deadline_boot", -2) == boot() ? prefs.getLong(DEADLINE, 0) : 0;
@@ -165,6 +174,7 @@ final class DeepStandby {
     }
 
     void expire() {
+        if (foregroundDisplayHold) return;
         long deadline = prefs.getLong(DEADLINE, 0);
         if (!enabled() || paused() || deadline == 0 || prefs.getInt("deadline_boot", -2) != boot()) return;
         if (SystemClock.elapsedRealtime() < deadline) return;

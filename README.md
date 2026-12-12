@@ -118,6 +118,34 @@ Automatic boot from a fully powered-off state is a device/firmware capability an
 
 The application was designed around this specific hardware combination. Compatibility with other devices has not yet been fully evaluated.
 
+## Galaxy custom vs Global
+
+Both editions use the same dashboard and OBD engine. The Galaxy edition adds integrations for the Galaxy S9+ KTM custom ROM; Global runs as a regular app on Android 13 or later.
+
+| Feature | Galaxy S9+ custom | Global |
+|---|:---:|:---:|
+| Bluetooth OBD dashboard, warning lights and adjustable read intervals | ✅ | ✅ |
+| Demo mode without an adapter | ✅ | ✅ |
+| Trip 1/2, ride statistics and last-ride chart | ✅ | ✅ |
+| OBD diagnostics | ✅ | ✅ |
+| Classic, Rilievo 3D and Retro 7 themes | ✅ | ✅ |
+| Personal themes, Day/Night palettes and optional light sensor | ✅ | ✅ |
+| Per-theme font sizes and customizable tachometer tip | ✅ | ✅ |
+| Import/export one theme (both palettes and font sizes) | ✅ | ✅ |
+| Full backup | ✅ | ✅ |
+| Shortcuts to Maps, OsmAnd and other apps | ✅ | ✅ |
+| Keep screen on in the foreground during OBD or Demo, even on battery | ✅ | ✅ |
+| In-app APK updates and update notice in Maintenance | ✅ Galaxy | ✅ Global |
+| Install on standard Android 13+ without a custom ROM | ❌ | ✅ |
+| DashOS as Home launcher and start after boot | ✅ | ❌ |
+| Bixby app switching and floating return button | ✅ | ❌ |
+| OBD in the background while externally powered | ✅ | ❌ |
+| KTM Deep Standby and wake on external power | ✅ | ❌ |
+| System-wide dimming prevention while charging | ✅ | ❌ |
+| Power-on when USB is connected; ROM updates over Wi-Fi/hotspot | ✅ ROM only | ❌ |
+
+The last row refers to the custom ROM, not the APK. Each app edition only offers its own APK updates. The revised 0.4.39 keeps the public version name; if you already have 0.4.39, download the matching APK below and install it over the previous build.
+
 ## Installation
 
 > **Custom-ROM APK and Google Play Protect.** The full release APK targets the Galaxy S9+ custom ROM and includes Deep Standby, the Bixby accessibility service and in-app updates. On Android devices with Google services, Play Protect can block installation of this APK. If it blocks the install, the full APK requires a setup where that block does not apply. The author's custom ROM has no Google services, so Play Protect is absent there. The standard Android build is named `0.4.39-global`. When connecting an OBD adapter it uses the ordinary Android Bluetooth permission. In Maintenance → Check for updates it only checks for the Global APK. Android controls whether DashOS can open its installer; installation always requires confirmation. It does not replace your Home app or require root, device admin, accessibility, a modified ROM, or overlay permissions.

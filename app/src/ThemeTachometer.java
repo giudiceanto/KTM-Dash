@@ -18,6 +18,7 @@ final class ThemeTachometer {
     private final float half;
     private final int segments;
     private int accent, track, scaleInk, redInk;
+    private float scaleFont;
     private final Path rim, recess;
     private final Path[] segmentsBase, segmentsFace, segmentHighlight;
     private final Path tip = new Path(), tipFace = new Path(), tipHighlight = new Path();
@@ -74,6 +75,7 @@ final class ThemeTachometer {
     }
 
     void applyPalette(ThemeProfile profile) {
+        scaleFont = profile.font(DashType.RPM, 15);
         accent = profile.accent;
         track = profile.track;
         int surface = profile.background;
@@ -103,10 +105,14 @@ final class ThemeTachometer {
         c.drawPath(p, paint);
     }
 
-    void draw(Canvas c, double amount, Typeface font) {
+    void draw(Canvas c, double amount, Typeface font, int tipColor, float tipLength) {
         fill(c, rim, 0xff505a64);
         fill(c, recess, 0xff0a0c0e);
         double value = Math.max(0, Math.min(1, amount));
+        float last = (float) (length * value);
+        int frontSegment = Math.min(segments - 1, (int) (last * segments / length));
+        float front = last < start(frontSegment) && frontSegment > 0
+                ? end(frontSegment - 1) : Math.min(last, end(frontSegment));
         for (int i = 0; i < segments; i++) {
             boolean red = TachoScale.isRedSegment(i, segments);
             int empty = red ? EMPTY_RED : track;
@@ -114,7 +120,7 @@ final class ThemeTachometer {
             fill(c, segmentsBase[i], empty);
             fill(c, segmentsFace[i], mixWhite(empty, .1f));
             fill(c, segmentHighlight[i], mixWhite(empty, .24f));
-            float a = start(i), b = end(i), last = (float) (length * value);
+            float a = start(i), b = end(i);
             if (last >= b) {
                 fill(c, segmentsBase[i], lit);
                 fill(c, segmentsFace[i], mixWhite(lit, .22f));
@@ -127,9 +133,14 @@ final class ThemeTachometer {
                 fill(c, tipFace, mixWhite(lit, .22f));
                 fill(c, tipHighlight, mixWhite(lit, .45f));
             }
+            float capA = Math.max(a, front - tipLength), capB = Math.min(b, front);
+            if (capB > capA) {
+                fillPath(tip, capA, capB, half, -half, 8);
+                fill(c, tip, tipColor);
+            }
         }
         paint.setTypeface(font);
-        paint.setTextSize(15);
+        paint.setTextSize(scaleFont);
         paint.setTextAlign(Paint.Align.CENTER);
         for (int i = 0; i <= TachoScale.MAX_MARK; i++) {
             paint.setColor(TachoScale.isRedMark(i) ? redInk : scaleInk);

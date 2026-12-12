@@ -39,7 +39,59 @@ final class DashUpdates {
     private final Activity activity;
     private static final java.util.concurrent.ExecutorService IO =
             java.util.concurrent.Executors.newSingleThreadExecutor();
-    private boolean busy;
+    private boolean busy, checkingNotice;
+    private long checkedNoticeAt;
+    private Release notice;
+    private static final long NOTICE_TTL = 15 * 60 * 1000L;
+    private java.util.function.Consumer<Release> noticeCallback;
+
+    void lookupNotice(java.util.function.Consumer<Release> onResult) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (checkedNoticeAt != 0 && now - checkedNoticeAt < NOTICE_TTL) {
+            onResult.accept(noticeIgnored(notice) ? null : notice);
+            return;
+        }
+        noticeCallback = onResult;
+        if (checkingNotice) return;
+        checkingNotice = true;
+        IO.execute(() -> {
+            Release candidate = null;
+            boolean found = false;
+            try {
+                String installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
+                candidate = latest(baseVersion(installed, global()));
+                found = true;
+            } catch (Exception ignored) { }
+            final Release result = candidate;
+            final boolean checked = found;
+            activity.runOnUiThread(() -> {
+                checkingNotice = false;
+                if (checked) {
+                    notice = result;
+                    checkedNoticeAt = android.os.SystemClock.elapsedRealtime();
+                }
+                java.util.function.Consumer<Release> callback = noticeCallback;
+                noticeCallback = null;
+                if (callback != null && !activity.isFinishing() && !activity.isDestroyed())
+                    callback.accept(noticeIgnored(result) ? null : result);
+            });
+        });
+    }
+
+    private boolean noticeIgnored(Release release) {
+        return release == null || release.version.equals(activity.getSharedPreferences("dash_update_notice", 0)
+                .getString("ignore_version", ""));
+    }
+
+    String noticeVersion(Release release) { return displayVersion(release.version); }
+
+    void openNotice(Release release) {
+        if (!busy) showResult("Vuoi scaricare l'aggiornamento? Installa solo a moto ferma.", release);
+    }
+
+    void ignoreNotice(Release release) {
+        activity.getSharedPreferences("dash_update_notice", 0).edit().putString("ignore_version", release.version).apply();
+    }
 
     DashUpdates(Activity activity) { this.activity = activity; }
 
@@ -390,7 +442,7 @@ final class DashUpdates {
                 .setPositiveButton("OK", null).show();
     }
 
-    private static final class Release {
+    static final class Release {
         final String version, tag, sha;
         final URL url;
         final long size;

@@ -27,7 +27,7 @@ import android.widget.TextView;
 final class ThemeColorEditor {
     private static final String[] LABELS = {"Sfondo", "Pannelli (alto)", "Pannelli (basso)",
             "Contagiri e km/h", "Cifra della marcia", "Tasselli spenti", "Cifre della velocit\u00e0",
-            "Valori: temperatura, batteria e orario"};
+            "Valori: temperatura, batteria e orario", "Punta contagiri"};
 
     interface Save { String apply(String name, int[] palette, Runnable done); }
 

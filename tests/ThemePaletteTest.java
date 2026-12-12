@@ -38,6 +38,19 @@ public final class ThemePaletteTest {
         require(day.preview(customReadout).readoutColor == 0xff002244 && day.speedColor == ThemeProfile.LIGHT_INK,
                 "readout color is independent of speed color");
         require("#00A2FF".equals(ThemeProfile.hex(0xff00a2ff)), "canonical hex format");
+        int[] night = DayNightTheme.defaultPalette(ThemeProfile.CLASSIC, true);
+        require(day.rpmTipColor == 0xff000000 && night[ThemeProfile.RPM_TIP_COLOR] == 0xffffffff,
+                "stock tachometer tip is black in Day and white in Night");
+        int[] customTip = day.palette();
+        customTip[ThemeProfile.RPM_TIP_COLOR] = 0xff00a2ff;
+        int[] sizes = DashType.defaults();
+        java.util.Arrays.fill(sizes, DashType.MAX);
+        ThemeProfile edited = day.withTypeSizes(sizes).preview(customTip);
+        require(edited.rpmTipColor == 0xff00a2ff && day.rpmTipColor == 0xff000000,
+                "tip can be customized without altering the stock theme");
+        for (DashType field : DashType.values())
+            require(edited.font(field, 100) == 150 && day.font(field, 100) == 100,
+                    "150 percent is available and scoped to the edited copy: " + field);
         System.out.println("PASS: default theme contrast, independent speed colors, low contrast warning, immutable preview");
     }
     private static void require(boolean good, String message) {
